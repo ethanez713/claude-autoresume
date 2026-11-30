@@ -2,7 +2,7 @@
 # Grow each session's status bar to as many lines as its window list needs, so
 # every window stays visible instead of being cut off behind tmux's < > markers.
 # A session whose windows fit on one line keeps the server's own status options
-# untouched. Run by tmux hooks (see install_status_rows in ccar-lib.sh) whenever
+# untouched. Run by tmux hooks (see install_server_hooks in ccar-lib.sh) whenever
 # the window list or the client width can change.
 #   cc-status-rows <socket_path>
 set -u

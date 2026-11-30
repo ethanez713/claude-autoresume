@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Drop the registry rows of panes that just closed on one tmux server (see
+# forget_closed_panes in ccar-lib.sh). Run by tmux hooks.
+#   cc-forget-closed <socket_path>
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+config="${CCAR_CONFIG:-$here/config.sh}"
+[ -f "$config" ] || exit 0
+# shellcheck source=/dev/null
+source "$config"
+# shellcheck source=/dev/null
+source "$here/bin/ccar-lib.sh"
+forget_closed_panes "${1:?usage: cc-forget-closed <socket_path>}"

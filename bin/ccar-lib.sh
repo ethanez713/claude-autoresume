@@ -58,6 +58,22 @@ forget_dead_panes() {
     done
 }
 
+# Registry rows on server $1 whose pane has closed. tmux hooks run this the
+# moment a pane exits or a window closes, so the record reopen reads never waits
+# on the monitor's next poll. A server that cannot be listed is left alone: a
+# reboot looks the same, and its rows are exactly what reopen needs.
+forget_closed_panes() { # $1 = socket path
+  local live f socket pane
+  live="$(tmux -S "$1" list-panes -a -F '#{pane_id}' 2>/dev/null)" || return 0
+  live="|${live//$'\n'/|}|"
+  for f in "$CCAR_PANES_DIR"/*; do
+    [ -e "$f" ] || continue
+    IFS=$'\t' read -r socket _ pane _ <"$f" || continue
+    [ "$socket" = "$1" ] || continue
+    case "$live" in *"|$pane|"*) ;; *) rm -f "$f" ;; esac
+  done
+}
+
 # Whether an invocation can be satisfied by a window this directory already has
 # open. A bare `claude` and `claude -c` both mean "take me back to it"; a prompt
 # to deliver, a session picker, or any other option is asking for something the
@@ -235,16 +251,22 @@ mod_plugin_quoted() {
   printf -- '--plugin-dir %q' "$dir"
 }
 
-# Re-pack the status bar (bin/cc-status-rows) on every event that can change the
-# window list's size, then once now. Index 47 rather than a plain set-hook, which
-# writes index 0 and would replace an operator's own hook on the same event.
-install_status_rows() { # $1 = tmux wrapper for the target server (tx, cx, tmux)
-  local sh ev
-  sh="$(printf '%q' "$here/bin/cc-status-rows") '#{socket_path}'"
+# Hooks on the target server: re-pack the status bar (bin/cc-status-rows) on
+# every event that can change the window list's size, and drop a closed pane's
+# registry row (bin/cc-forget-closed) as it closes. Indexes 47 and 48 rather than
+# a plain set-hook, which writes index 0 and would replace an operator's own hook
+# on the same event.
+install_server_hooks() { # $1 = tmux wrapper for the target server (tx, cx, tmux)
+  local rows forget ev
+  rows="$(printf '%q' "$here/bin/cc-status-rows") '#{socket_path}'"
+  forget="$(printf '%q' "$here/bin/cc-forget-closed") '#{socket_path}'"
   for ev in window-linked window-unlinked window-renamed client-attached client-resized client-session-changed; do
-    "$1" set-hook -g "$ev[47]" "run-shell -b \"$sh\""
+    "$1" set-hook -g "$ev[47]" "run-shell -b \"$rows\""
   done
-  "$1" run-shell -b "$sh"
+  for ev in pane-exited after-kill-pane window-unlinked session-closed; do
+    "$1" set-hook -g "$ev[48]" "run-shell -b \"$forget\""
+  done
+  "$1" run-shell -b "$rows"
 }
 
 # tmux on the ccar fallback socket.
@@ -299,7 +321,7 @@ rebuild_session() { # $1 = dir to focus; $2 = dir to start fresh, or ""; $3.. = 
   done
   [ -n "$first_win" ] || return 1   # nothing built
   cx bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
-  install_status_rows cx
+  install_server_hooks cx
   start_monitor
   cx select-window -t "${focus_win:-$first_win}"
 }

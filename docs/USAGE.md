@@ -111,3 +111,4 @@ These need `tmux` and run only with `--e2e`:
 | `tests/launch_reconstruct_e2e.sh` | `claude` offering tabs after the server is gone |
 | `tests/rc_watchdog_e2e.sh` | the watchdog typing into a scratch pane |
 | `tests/status_rows_e2e.sh` | the status bar growing and shrinking with the window list |
+| `tests/forget_closed_e2e.sh` | tmux hooks dropping a closed pane's registry row |

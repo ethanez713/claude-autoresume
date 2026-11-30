@@ -1680,11 +1680,28 @@ deep_idle_ready() {
   activity_is_quiet
 }
 
+# The pid of every tmux server holding a polled pane. A server whose last window
+# closes exits before any tmux hook can run, and it leaves its socket file
+# behind, so its vanished pid is the only sign a quiet monitor can see.
+server_pids() {
+  local pr socket seen="|"
+  while IFS= read -r pr; do
+    [ -n "$pr" ] || continue
+    socket="$(pr_socket "$pr")"
+    case "$seen" in *"|$socket|"*) continue ;; esac
+    seen+="$socket|"
+    tmux -S "$socket" display-message -p '#{pid}' 2>/dev/null
+  done <<<"$poll_registry"
+}
+
 # Block until a hook touches .activity, the wall clock jumps (suspend/resume),
-# the hourly backstop elapses, or the operator cancels. No tmux, no date, no
-# sleep: the pause is a timed read on the fifo above.
+# a watched tmux server exits, the hourly backstop elapses, or the operator
+# cancels. No tmux, no date, no sleep inside the loop: the pause is a timed read
+# on the fifo above.
 deep_idle_wait() {
   ensure_deep_idle_fd || return 0
+  local -a pids=()
+  mapfile -t pids < <(server_pids)
   local refresh_ms="${CCAR_BUSY_REFRESH_MS:-2000}"
   [ "$refresh_ms" -gt 0 ] 2>/dev/null || refresh_ms=2000
   local budget="${CCAR_DEEP_IDLE_SCAN_SECONDS:-3600}"
@@ -1706,10 +1723,11 @@ deep_idle_wait() {
   : >"$marker" 2>/dev/null || return 0
   stamp2=$(stat -c %y "$act" 2>/dev/null) || return 0
   [ "$stamp" = "$stamp2" ] || return 0
-  local now before after
+  local now before after pid
   while :; do
     [ -e "$CANCEL_FILE" ] && return 0
     [ -f "$act" ] && [ "$act" -nt "$marker" ] && return 0
+    for pid in "${pids[@]}"; do [ -d "/proc/$pid" ] || return 0; done
     idle_epoch now
     [ $(( now - last_scan_epoch )) -ge "$budget" ] && return 0
     idle_epoch before
