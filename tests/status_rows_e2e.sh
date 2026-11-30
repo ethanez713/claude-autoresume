@@ -57,5 +57,15 @@ for i in $(seq 4 14); do tm kill-window -t "t:$i"; done
 status_becomes ""; is "and closing them shrinks it on its own" \
    "" "$(tm show-options -qv -t t status)"
 
+# 60 columns less status-left leaves 56. Three windows take ~37 of those, which
+# fits beside the job's 5 cells but neither beside its 60-cell cap nor beside the
+# 25-cell "not ready" placeholder tmux prints for a job outside a redraw.
+for i in 1 2 3; do tm kill-window -t "t:$i"; done
+for i in 1 2; do tm new-window -d -t t -n abcdefghij 'sleep 300'; done
+tm set-option -g status-right-length 60 \; set-option -g status-right '#(printf 12345)'
+relayout
+is "given a short #() status-right under a long cap, the windows keep one line" \
+   "" "$(tm show-options -qv -t t status)"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
