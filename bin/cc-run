@@ -228,7 +228,9 @@ fi
 # from any tmux server (see ccar-lib). Only when there is something beyond $PWD to
 # bring back, so a plain launch in a fresh directory is untouched. The picker's
 # reopened tabs each resume their last conversation where one exists; $PWD is
-# always reopened and focused. Cancelling falls through to a normal single window.
+# always reopened and focused, and continues its conversation only when it was
+# one of those tabs or the launch asked for -c — otherwise it opens fresh, as a
+# bare `claude` does anywhere else. Cancelling falls through to a normal single window.
 if [ "$had_session" -eq 0 ] && wants_rejoin "$@"; then
   recon_dirs=()
   mapfile -t recon_dirs < <(reconstruct_candidates)
@@ -237,7 +239,11 @@ if [ "$had_session" -eq 0 ] && wants_rejoin "$@"; then
   if [ "$recon_other" -eq 1 ]; then
     have_pwd=0
     for d in "${recon_dirs[@]}"; do [ "$d" = "$PWD" ] && have_pwd=1; done
-    [ "$have_pwd" -eq 1 ] || recon_dirs+=("$PWD")
+    recon_fresh=""
+    if [ "$have_pwd" -eq 0 ]; then
+      recon_dirs+=("$PWD")
+      [ "$reconnect" -eq 1 ] || recon_fresh="$PWD"
+    fi
     echo "No wrapped session running — reopening the Claude tabs from your last session." >&2
     echo "(Scrollback and any unsent input are not recoverable.)" >&2
     if recon_sel="$(printf '%s\n' "${recon_dirs[@]}" | tui_multiselect)"; then
@@ -246,7 +252,7 @@ if [ "$had_session" -eq 0 ] && wants_rejoin "$@"; then
       have_pwd=0
       for d in "${recon_chosen[@]}"; do [ "$d" = "$PWD" ] && have_pwd=1; done
       [ "$have_pwd" -eq 1 ] || recon_chosen+=("$PWD")
-      rebuild_session "$PWD" "${recon_chosen[@]}"
+      rebuild_session "$PWD" "$recon_fresh" "${recon_chosen[@]}"
       attach_env=()
       [ -n "${CCAR_OUTER_TERM:-}" ] && attach_env+=(TERM="$CCAR_OUTER_TERM")
       exec env "${attach_env[@]}" tmux -L "$CCAR_TMUX_SOCKET" attach -t "$CCAR_TMUX_SESSION"

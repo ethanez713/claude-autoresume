@@ -253,10 +253,14 @@ cx() { tmux -L "$CCAR_TMUX_SOCKET" "$@"; }
 # Build (or extend) the ccar fallback session with one window per directory, each
 # launching claude -c where a conversation exists there and a fresh claude
 # otherwise, then bind cancel, start the monitor, and focus $1's window (the
-# first window when $1 is empty or unmatched). Shared by cc-attach's rebuild and
-# cc-run's post-crash reopen. Does NOT attach — the caller does.
-rebuild_session() { # $1 = dir to focus; $2.. = dirs to open, in order
-  local focus="$1"; shift
+# first window when $1 is empty or unmatched). $2 names a directory that always
+# starts a fresh conversation: the launch directory when it was not one of the
+# open tabs, so a bare `claude` there means what it means everywhere else rather
+# than continuing whatever conversation that directory last held. Shared by
+# cc-attach's rebuild and cc-run's post-crash reopen. Does NOT attach — the
+# caller does.
+rebuild_session() { # $1 = dir to focus; $2 = dir to start fresh, or ""; $3.. = dirs to open, in order
+  local focus="$1" fresh="$2"; shift 2
   local dir name win first_win="" focus_win="" pane sock cmd mod_q
   umask 077
   mkdir -p "$CCAR_STATE_DIR" "$CCAR_PANES_DIR"
@@ -280,7 +284,13 @@ rebuild_session() { # $1 = dir to focus; $2.. = dirs to open, in order
       cx set-option -w -t "$win" automatic-rename on
     fi
     mod_q="$(mod_plugin_quoted)"
-    if [ "$(transcript_count "$dir")" -gt 0 ]; then cmd="exec claude${mod_q:+ $mod_q} -c"; else cmd="exec claude${mod_q:+ $mod_q}"; fi
+    if [ "$dir" = "$fresh" ]; then
+      cmd="exec claude${mod_q:+ $mod_q} --session-id $(uuidgen)"
+    elif [ "$(transcript_count "$dir")" -gt 0 ]; then
+      cmd="exec claude${mod_q:+ $mod_q} -c"
+    else
+      cmd="exec claude${mod_q:+ $mod_q}"
+    fi
     pane="$(cx display-message -p -t "$win" '#{pane_id}')"
     sock="$(cx display-message -p '#{socket_path}')"
     cx send-keys -t "$pane" -l "$cmd"

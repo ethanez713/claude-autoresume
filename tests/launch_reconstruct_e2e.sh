@@ -32,8 +32,12 @@ printf '%s\n' "set -g automatic-rename on" \
 alpha="$tmp/alpha"; beta="$tmp/beta"; gamma="$tmp/gamma"; mkdir -p "$alpha" "$beta" "$gamma"
 
 # alpha has a saved conversation (so it reopens with `claude -c`); beta does not.
-mkdir -p "$HOME/.claude/projects/$(printf '%s' "$alpha" | tr -c 'A-Za-z0-9-' '-')"
-touch "$HOME/.claude/projects/$(printf '%s' "$alpha" | tr -c 'A-Za-z0-9-' '-')/a.jsonl"
+# gamma, the launch directory, has one too but was not an open tab, so a bare
+# `claude` there must not continue it.
+for d in "$alpha" "$gamma"; do
+  mkdir -p "$HOME/.claude/projects/$(printf '%s' "$d" | tr -c 'A-Za-z0-9-' '-')"
+  touch "$HOME/.claude/projects/$(printf '%s' "$d" | tr -c 'A-Za-z0-9-' '-')/a.jsonl"
+done
 
 cat > "$tmp/bin/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -89,7 +93,8 @@ sleep 5
 eq "reopens one window per tab, launch dir last" "$(windows)" "$alpha $beta $gamma "
 eq "the tab with a conversation continues it"   "$(cat "$alpha/.argv" 2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod -c"
 eq "the tab without one starts fresh"           "$(cat "$beta/.argv"  2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod"
-eq "the launch directory starts fresh"          "$(cat "$gamma/.argv" 2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod"
+has "the launch directory starts a fresh conversation, not its last one" \
+    "$(cat "$gamma/.argv" 2>/dev/null)" "--plugin-dir $repo/mod --session-id "
 eq "and it lands focused on the launch directory" \
    "$(tmux -L "$sock" display-message -p -t recon '#{@ccar_dir}')" "$gamma"
 
