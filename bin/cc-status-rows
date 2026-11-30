@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Grow each session's status bar to as many lines as its window list needs, so
+# every window stays visible instead of being cut off behind tmux's < > markers.
+# A session whose windows fit on one line keeps the server's own status options
+# untouched. Run by tmux hooks (see install_status_rows in ccar-lib.sh) whenever
+# the window list or the client width can change.
+#   cc-status-rows <socket_path>
+set -u
+
+STATUS_MAX_LINES=5   # tmux accepts status on|2|3|4|5 and nothing more
+GLYPH_SLACK=1        # the state glyph swaps between 1- and 2-cell characters frame to frame
+
+# Which line each window lands on, one per output line. Greedy: a window moves
+# down when it would overflow the line it is on, except that a line never stays
+# empty; anything past the last line piles onto it.
+pack_rows() { # $1 = cells free on line 0, $2 = cells on every later line, $3.. = label widths
+  local free="$1" full="$2" row=0 used=0 w
+  shift 2
+  for w in "$@"; do
+    if [ "$w" -gt "$free" ] && [ "$row" -lt $((STATUS_MAX_LINES - 1)) ] \
+       && { [ "$used" -gt 0 ] || [ "$row" -eq 0 ]; }; then
+      row=$((row + 1)); free="$full"; used=0
+    fi
+    free=$((free - w)); used=$((used + 1))
+    printf '%s\n' "$row"
+  done
+}
+
+display_width() { # $1 = expanded format text; style directives take no cells
+  printf '%s' "$1" | sed 's/#\[[^]]*\]//g; s/##/#/g' | wc -L
+}
+
+# One line of the bar: the server's own status-format[0] with every window not
+# on line $2 rendered empty. Later lines drop status-left and status-right so
+# they appear once, on line 0. A window not yet assigned a line shows on line 0.
+row_format() { # $1 = base format, $2 = line index
+  local f="$1" r="$2" on
+  if [ "$r" -eq 0 ]; then
+    on='#{||:#{==:#{@ccar_row},0},#{==:#{@ccar_row},}}'
+  else
+    on="#{==:#{@ccar_row},$r}"
+    f="${f//'#{T;=/#{status-left-length}:status-left}'/}"
+    f="${f//'#{T;=/#{status-right-length}:status-right}'/}"
+  fi
+  f="${f//'#{T:window-status-format}'/"#{?$on,#{T:window-status-format},}"}"
+  f="${f//'#{T:window-status-current-format}'/"#{?$on,#{T:window-status-current-format},}"}"
+  f="${f//'#{?window_end_flag,,#{window-status-separator}}'/"#{?$on,#{?window_end_flag,,#{window-status-separator}},}"}"
+  printf '%s' "$f"
+}
+
+layout_session() { # $1 = session name, $2 = client width
+  local session="$1" width="$2" left_cap right_cap left sep base
+  local -a ids=() widths=() rows=() cmd=()
+  local id label i lines=1
+  left_cap="$(tm display-message -p -t "$session" '#{status-left-length}')"
+  right_cap="$(tm display-message -p -t "$session" '#{status-right-length}')"
+  left="$(display_width "$(tm display-message -p -t "$session" '#{T:status-left}')")"
+  [ "$left" -gt "$left_cap" ] && left="$left_cap"
+  sep="$(display_width "$(tm show-options -gwv window-status-separator)")"
+  while IFS=$'\t' read -r id label; do
+    ids+=("$id")
+    widths+=($(( $(display_width "$label") + sep + GLYPH_SLACK )))
+  done < <(tm list-windows -t "$session" -F '#{window_id}'$'\t''#{T:window-status-current-format}')
+  [ "${#ids[@]}" -gt 0 ] || return 0
+  # status-right is reserved at its full length cap: its text (pane title, the
+  # monitor's countdown) changes without any hook firing.
+  mapfile -t rows < <(pack_rows $((width - left - right_cap)) "$width" "${widths[@]}")
+  for i in "${!ids[@]}"; do
+    cmd+=(set-option -w -t "${ids[$i]}" @ccar_row "${rows[$i]}" \;)
+    [ $((rows[i] + 1)) -gt "$lines" ] && lines=$((rows[i] + 1))
+  done
+  if [ "$lines" -eq 1 ]; then
+    cmd+=(set-option -u -t "$session" status \; set-option -u -t "$session" status-format)
+  else
+    base="$(tm show-options -gv 'status-format[0]')"
+    cmd+=(set-option -t "$session" status "$lines")
+    for ((i = 0; i < lines; i++)); do
+      cmd+=(\; set-option -t "$session" "status-format[$i]" "$(row_format "$base" "$i")")
+    done
+  fi
+  tm "${cmd[@]}"
+}
+
+main() {
+  local session width
+  sock="${1:?usage: cc-status-rows <socket_path>}"
+  # Hooks fire in bursts (a rebuild opens several windows at once). Serialise
+  # the runs so the last one to finish is the one that read the final state.
+  exec 9>>"${TMPDIR:-/tmp}/ccar-status-rows.$(id -u).lock"
+  flock -w 5 9 || return 0
+  # Several clients on one session each draw the bar at their own width; pack
+  # for the narrowest so nothing is cut off on any of them.
+  while IFS=$'\t' read -r session width; do
+    layout_session "$session" "$width"
+  done < <(tm list-clients -F '#{client_session}'$'\t''#{client_width}' 2>/dev/null |
+           sort -t$'\t' -k1,1 -k2,2n | awk -F'\t' '!seen[$1]++')
+}
+
+tm() { tmux -S "$sock" "$@"; }
+
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  return 0
+fi
+main "$@"
