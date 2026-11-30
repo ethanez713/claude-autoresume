@@ -9,6 +9,7 @@ set -u
 
 STATUS_MAX_LINES=5   # tmux accepts status on|2|3|4|5 and nothing more
 GLYPH_SLACK=1        # the state glyph swaps between 1- and 2-cell characters frame to frame
+RIGHT_SLACK=2        # status-right can grow a little between hooks (a count gaining a digit)
 
 # Which line each window lands on, one per output line. Greedy: a window moves
 # down when it would overflow the line it is on, except that a line never stays
@@ -48,12 +49,29 @@ row_format() { # $1 = base format, $2 = line index
   printf '%s' "$f"
 }
 
+# How many cells status-right takes, at most its length cap. A #() job prints
+# "<'cmd' not ready>" when expanded outside a client's status redraw, so each
+# job is run here and its output spliced in before tmux expands the rest.
+status_right_width() { # $1 = session
+  local raw out cmd w cap
+  raw="$(tm display-message -p -t "$1" '#{status-right}')"
+  cap="$(tm display-message -p -t "$1" '#{status-right-length}')"
+  while [[ "$raw" =~ \#\(([^\)]*)\) ]]; do
+    cmd="${BASH_REMATCH[1]}"
+    out="$(timeout 2 sh -c "$cmd" 2>/dev/null | head -1)"
+    raw="${raw/"#($cmd)"/"${out//#/##}"}"
+  done
+  w=$(( $(display_width "$(tm display-message -p -t "$1" "$raw")") + RIGHT_SLACK ))
+  [ "$w" -gt "$cap" ] && w="$cap"
+  printf '%s' "$w"
+}
+
 layout_session() { # $1 = session name, $2 = client width
-  local session="$1" width="$2" left_cap right_cap left sep base
+  local session="$1" width="$2" left_cap right left sep base
   local -a ids=() widths=() rows=() cmd=()
   local id label i lines=1
   left_cap="$(tm display-message -p -t "$session" '#{status-left-length}')"
-  right_cap="$(tm display-message -p -t "$session" '#{status-right-length}')"
+  right="$(status_right_width "$session")"
   left="$(display_width "$(tm display-message -p -t "$session" '#{T:status-left}')")"
   [ "$left" -gt "$left_cap" ] && left="$left_cap"
   sep="$(display_width "$(tm show-options -gwv window-status-separator)")"
@@ -62,9 +80,7 @@ layout_session() { # $1 = session name, $2 = client width
     widths+=($(( $(display_width "$label") + sep + GLYPH_SLACK )))
   done < <(tm list-windows -t "$session" -F '#{window_id}'$'\t''#{T:window-status-current-format}')
   [ "${#ids[@]}" -gt 0 ] || return 0
-  # status-right is reserved at its full length cap: its text (pane title, the
-  # monitor's countdown) changes without any hook firing.
-  mapfile -t rows < <(pack_rows $((width - left - right_cap)) "$width" "${widths[@]}")
+  mapfile -t rows < <(pack_rows $((width - left - right)) "$width" "${widths[@]}")
   for i in "${!ids[@]}"; do
     cmd+=(set-option -w -t "${ids[$i]}" @ccar_row "${rows[$i]}" \;)
     [ $((rows[i] + 1)) -gt "$lines" ] && lines=$((rows[i] + 1))

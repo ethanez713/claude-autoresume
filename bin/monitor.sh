@@ -76,6 +76,7 @@ poll_panes=""                     # the subset running claude (limit latch + res
 poll_busy=""                      # poll_panes plus grok panes on those sockets (glyphs only)
 stats_last_ts=0; stats_last_cpu=0; stats_polls=0; stats_frames=0
 status_active=0                   # 1 while a countdown is painted in status-right, so we can wipe it when the limit clears on its own
+status_text=""                    # the countdown last painted, so an unchanged one does not re-pack the window list
 last_scan_epoch=0                 # raw epoch of the last scan_panes; deep idle's hourly backstop
 deep_idle_fd=""                   # fifo for the fork-free quiet pause; see ensure_deep_idle_fd
 
@@ -159,18 +160,27 @@ live_sessions() {
     pane_alive "$socket"$'\t'"$pane" && printf '%s\t%s\n' "$socket" "$session"
   done | sort -u
 }
+# The countdown changes status-right's width with no tmux hook firing, so the
+# window list is re-packed (bin/cc-status-rows) whenever its text changes.
 status_set() { # $1 = text
-  local socket session
+  local socket session repack=0
+  [ "$1" = "$status_text" ] || repack=1
+  status_text="$1"
   while IFS=$'\t' read -r socket session; do
-    [ -n "$socket" ] && tmux -S "$socket" set-option -t "$session" status-right "$1" 2>/dev/null
+    [ -n "$socket" ] || continue
+    tmux -S "$socket" set-option -t "$session" status-right "$1" 2>/dev/null
+    [ "$repack" -eq 1 ] && "$here/bin/cc-status-rows" "$socket"
   done < <(live_sessions)
   status_active=1
 }
 status_clear() {
   local socket session
   while IFS=$'\t' read -r socket session; do
-    [ -n "$socket" ] && tmux -S "$socket" set-option -u -t "$session" status-right 2>/dev/null
+    [ -n "$socket" ] || continue
+    tmux -S "$socket" set-option -u -t "$session" status-right 2>/dev/null
+    "$here/bin/cc-status-rows" "$socket"
   done < <(live_sessions)
+  status_text=""
   status_active=0
 }
 
