@@ -261,10 +261,10 @@ install_server_hooks() { # $1 = tmux wrapper for the target server (tx, cx, tmux
   rows="$(printf '%q' "$here/bin/cc-status-rows") '#{socket_path}'"
   forget="$(printf '%q' "$here/bin/cc-forget-closed") '#{socket_path}'"
   for ev in window-linked window-unlinked window-renamed client-attached client-resized client-session-changed; do
-    "$1" set-hook -g "$ev[47]" "run-shell -b \"$rows\""
+    "$1" set-hook -g "${ev}[47]" "run-shell -b \"$rows\""
   done
   for ev in pane-exited after-kill-pane window-unlinked session-closed; do
-    "$1" set-hook -g "$ev[48]" "run-shell -b \"$forget\""
+    "$1" set-hook -g "${ev}[48]" "run-shell -b \"$forget\""
   done
   "$1" run-shell -b "$rows"
 }
