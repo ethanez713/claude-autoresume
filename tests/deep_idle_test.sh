@@ -120,6 +120,24 @@ if [ -e "$CANCEL_FILE" ]; then ok "cancel file woke the wait"; else bad "cancel 
 if [ $((ended - last_scan_epoch)) -le 3 ]; then ok "cancel wake returned before the budget"; else bad "cancel wake returned before the budget (took $((ended - last_scan_epoch))s)"; fi
 rm -f "$CANCEL_FILE"
 
+echo "wakes when a watched tmux server exits"
+# Closing a server's last window runs no tmux hook, so its pid is the signal.
+: >"$act"
+CCAR_DEEP_IDLE_SCAN_SECONDS=5
+CCAR_BUSY_REFRESH_MS=100
+command sleep 30 & server=$!
+tmux() { printf '%s\n' "$server"; }
+poll_registry=$'srv-sock\t%1'
+idle_epoch last_scan_epoch
+( command sleep 0.4; kill "$server" ) &
+bg=$!
+deep_idle_wait
+wait "$bg"; wait "$server" 2>/dev/null
+idle_epoch ended
+if [ $((ended - last_scan_epoch)) -le 3 ]; then ok "server exit woke the wait"; else bad "server exit woke the wait (took $((ended - last_scan_epoch))s)"; fi
+poll_registry=""
+unset -f tmux
+
 echo "wakes on a clock jump and reconciles"
 fake_now=6000000000
 idle_epoch() { printf -v "$1" '%s' "$fake_now"; }

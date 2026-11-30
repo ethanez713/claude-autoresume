@@ -92,9 +92,11 @@ Three design decisions carry the whole thing:
   `<socket_path>\t<session>\t<pane_id>\t<dir>`, written atomically by `cc-run`.
   It's the contract between launcher and monitor: the monitor reads it (addressing
   each pane's server by socket *path* with `tmux -S`), so it follows panes across
-  your own server and the `ccar` fallback. The monitor prunes a file when its pane
-  dies and exits once none remain (`CCAR_IDLE_EXIT_SECONDS` grace). Because it is
-  pruned to the live set, when the server dies with the monitor (reboot,
+  your own server and the `ccar` fallback. tmux hooks (`bin/cc-forget-closed`)
+  drop a file as its pane closes; the monitor also prunes dead panes on every poll,
+  wakes from deep idle when a watched server exits (closing a server's last window
+  runs no hook), and exits once none remain (`CCAR_IDLE_EXIT_SECONDS` grace). A
+  server that cannot be listed keeps its files. Because it is pruned to the live set, when the server dies with the monitor (reboot,
   `wsl --shutdown`, crash) the registry freezes at the tabs that were open — the
   source for reopening them.
 
@@ -103,7 +105,9 @@ Three design decisions carry the whole thing:
   directory whose pane is no longer live anywhere, `tui_multiselect` offers them
   in an arrow-key pick-list, and `rebuild_session` reopens the chosen ones (one
   window each, `claude -c` where a transcript exists). A bare `claude` from a
-  plain shell runs the same flow, so `cc-attach` is just the explicit entry point.
+  plain shell runs the same flow, so `cc-attach` is just the explicit entry point;
+  its launch directory joins the list and opens a fresh conversation unless it was
+  one of the open tabs or the launch passed `-c`.
 
 - **`bin/cc-cancel`** — `touch`es `$CCAR_STATE_DIR/cancel`. Works two ways: run it
   directly from any shell, or press the bound chord (**your prefix then `X`** —

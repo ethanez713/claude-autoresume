@@ -49,7 +49,7 @@ here="$repo"
 # shellcheck source=/dev/null
 source "$repo/bin/ccar-lib.sh"
 status_becomes() { for _ in $(seq 50); do [ "$(tm show-options -qv -t t status)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
-install_status_rows tm
+install_server_hooks tm
 for i in $(seq 4 14); do tm new-window -d -t t -n "window-number-$i" 'sleep 300'; done
 status_becomes 5; is "given the hooks installed, opening windows grows the bar on its own" \
    "5" "$(tm show-options -qv -t t status)"
