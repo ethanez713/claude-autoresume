@@ -108,7 +108,7 @@ main() {
     fi
   fi
 
-  rebuild_session "" "${chosen[@]}"
+  rebuild_session "" "" "${chosen[@]}"
   attach_session
 }
 
