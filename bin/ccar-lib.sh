@@ -235,6 +235,18 @@ mod_plugin_quoted() {
   printf -- '--plugin-dir %q' "$dir"
 }
 
+# Re-pack the status bar (bin/cc-status-rows) on every event that can change the
+# window list's size, then once now. Index 47 rather than a plain set-hook, which
+# writes index 0 and would replace an operator's own hook on the same event.
+install_status_rows() { # $1 = tmux wrapper for the target server (tx, cx, tmux)
+  local sh ev
+  sh="$(printf '%q' "$here/bin/cc-status-rows") '#{socket_path}'"
+  for ev in window-linked window-unlinked window-renamed client-attached client-resized client-session-changed; do
+    "$1" set-hook -g "$ev[47]" "run-shell -b \"$sh\""
+  done
+  "$1" run-shell -b "$sh"
+}
+
 # tmux on the ccar fallback socket.
 cx() { tmux -L "$CCAR_TMUX_SOCKET" "$@"; }
 
@@ -277,6 +289,7 @@ rebuild_session() { # $1 = dir to focus; $2.. = dirs to open, in order
   done
   [ -n "$first_win" ] || return 1   # nothing built
   cx bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
+  install_status_rows cx
   start_monitor
   cx select-window -t "${focus_win:-$first_win}"
 }

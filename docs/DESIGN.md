@@ -244,6 +244,12 @@ re-query, since that is exactly when the guest clock has likely jumped. Set
 `CCAR_HOST_TIME_CMD=""` to disable (offset stays 0 ≡ plain `date`), e.g. on native
 Linux where `systemd-timesyncd` already keeps the clock honest.
 
+**Window list.** The status bar grows to as many lines as the window list needs
+(tmux caps it at 5), so no window hides behind the `<` `>` truncation markers;
+a list that fits one line leaves the server's own status options alone. tmux
+hooks re-run `bin/cc-status-rows` when windows open, close or rename and when a
+client attaches or resizes.
+
 **Countdown.** `status-right` shows `⏳ resume HH:MM (in Xm)` (reset path) or
 `⏳ retry in Xm` (backoff), cleared on resume/cancel.
 

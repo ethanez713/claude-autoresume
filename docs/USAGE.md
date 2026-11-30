@@ -96,6 +96,7 @@ Unit-style, run by default:
 | `tests/deep_idle_test.sh` | the quiet wait |
 | `tests/launch_join_test.sh` | which launches rejoin an open window |
 | `tests/rc_watchdog_test.sh` | remote-control screen reading |
+| `tests/status_rows_test.sh` | which status line each window lands on |
 | `tests/tui_test.sh` | the arrow-key pick-list |
 
 These need `tmux` and run only with `--e2e`:
@@ -109,3 +110,4 @@ These need `tmux` and run only with `--e2e`:
 | `tests/launch_join_e2e.sh` | `claude` from a plain shell when a session is already up |
 | `tests/launch_reconstruct_e2e.sh` | `claude` offering tabs after the server is gone |
 | `tests/rc_watchdog_e2e.sh` | the watchdog typing into a scratch pane |
+| `tests/status_rows_e2e.sh` | the status bar growing and shrinking with the window list |

@@ -74,6 +74,7 @@ if [ -n "${TMUX:-}" ]; then
 
   # Cancel: prefix + $CCAR_CANCEL_KEY on YOUR server, plus the cc-cancel CLI.
   tmux bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
+  install_status_rows tmux
   start_monitor
   echo "claude-autoresume: watching this pane ($pane_id). Cancel: prefix+$CCAR_CANCEL_KEY or cc-cancel." >&2
 
@@ -287,6 +288,7 @@ fi
 # Cancel chord: your tmux prefix, then $CCAR_CANCEL_KEY. Prefix table, so it
 # never collides with claude's own input.
 tx bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
+install_status_rows tx
 
 start_monitor
 
