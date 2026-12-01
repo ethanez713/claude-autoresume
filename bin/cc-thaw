@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# tmux hook, installed on every watched server by the monitor: thaw each frozen
+# pane a client can see on this server, the moment it can be seen. With
+# "exits", also thaw any frozen ccar scope whose pane is gone from every
+# registered server — a closed pane's SIGHUP is only delivered once it thaws.
+# Either way it stamps .focus, which wakes a deep-idle monitor so a pane that
+# just went out of view can be frozen, while freezing applies. See
+# bin/ccar-freeze.sh.
+# Usage: cc-thaw <socket path> [exits]
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "${CCAR_CONFIG:-$here/config.sh}"
+# shellcheck source=/dev/null
+source "$here/bin/ccar-freeze.sh"
+
+socket="${1:-}"
+[ -n "$socket" ] || exit 0
+
+while IFS=$'\t' read -r _pane dir seen; do
+  [ "$seen" = 1 ] && scope_frozen "$dir" && scope_set_frozen "$dir" 0
+done < <(scopes_on_socket "$socket")
+
+if [ "${2:-}" = exits ]; then
+  frozen_scopes frozen
+  if [ "${#frozen[@]}" -gt 0 ]; then
+    declare -A live=() sockets=(["$socket"]=1)
+    for f in "${CCAR_PANES_DIR:-$CCAR_STATE_DIR/panes}"/*; do
+      [ -f "$f" ] || continue
+      IFS=$'\t' read -r s _ <"$f" && [ -n "$s" ] && sockets[$s]=1
+    done
+    for s in "${!sockets[@]}"; do
+      while IFS=$'\t' read -r _pane dir _seen; do live[$dir]=1; done < <(scopes_on_socket "$s")
+    done
+    for dir in "${frozen[@]}"; do
+      [ -n "${live[$dir]:-}" ] || scope_set_frozen "$dir" 0
+    done
+  fi
+fi
+
+busy_dir="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}"
+freeze_wanted && [ -d "$busy_dir" ] && : >"$busy_dir/.focus" 2>/dev/null
+exit 0

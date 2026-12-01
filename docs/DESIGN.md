@@ -348,3 +348,51 @@ Tests: `tests/rc_watchdog_test.sh` (helpers, no tmux) and
 `tests/rc_watchdog_e2e.sh` (drives `rc_check` against scratch tmux panes painted
 with failed / connected / reconnecting / repainting footers; asserts only the
 failed idle pane is typed into).
+
+## 8b. Idle freeze (`CCAR_FREEZE_WHEN`)
+
+An idle Claude session is not idle to the CPU: it wakes ~165 times a second and
+burns ~1.5% of a core. With freezing on, the monitor freezes an idle session
+nobody can see, and it costs nothing until someone looks at it again. The success
+criterion is that you cannot tell: every path that needs a live session thaws it
+first.
+
+**Mechanism.** `cc-run` launches claude in its own systemd `--user` scope under
+`ccar.slice` (`freeze_launch_prefix` in `bin/ccar-freeze.sh`); the monitor
+writes that scope's cgroup v2 `cgroup.freeze`. Signals cannot do this, which is
+why the scope exists at all: tmux answers a stopped pane process with `SIGCONT`,
+and the kernel discards `SIGTSTP`/`SIGTTIN`/`SIGTTOU` sent to a pane's orphaned
+process group. The freezer is invisible to tmux and to the process. Only scopes
+under `ccar.slice` are ever written. No reachable user manager means no scope and
+an unchanged launch; such a pane is simply never frozen.
+
+**Freeze** (`apply_freeze`, at the end of every scan) when all hold:
+
+- freezing applies: `battery` = every mains supply offline. A frozen session
+  cannot receive Remote Control messages, so on AC nothing is frozen.
+- the pane published `0` (not working, `bg`, `ask` or `limit`) for
+  `CCAR_FREEZE_IDLE_SECONDS`, counted from the later of the monitor first seeing
+  it idle and its last hook event;
+- no attached client shows its window;
+- its screen holds still across `CCAR_SETTLE_SECONDS`. A turn no hook announced
+  reads as idle on an unattached server; repainting is the tell.
+- the server carries the thaw hooks (`ensure_thaw_hooks` installs them first).
+
+**Thaw** — each path exists so a frozen pane is never observable:
+
+- **view** — `bin/cc-thaw`, a tmux hook on `client-attached`,
+  `client-session-changed`, `session-window-changed` and `window-pane-changed`,
+  thaws every pane a client can now see, before input typed into it is read. The
+  monitor re-checks visibility right after freezing, closing the race with a
+  switch made during the settle.
+- **keys** — `thaw_before_send` runs before every send-keys the monitor makes
+  (resume, the limit menu, `/remote-control`).
+- **power** — plugging in thaws everything on the next scan; deep idle wakes for
+  a power flip, a pane coming due, and `.focus` (stamped by every `cc-thaw`).
+- **exit** — the monitor thaws everything when it exits.
+- **closed pane** — a frozen process cannot act on the SIGHUP of its pane
+  closing; `cc-thaw exits` and every scan thaw a frozen scope with no live pane.
+
+Tests: `tests/freeze_test.sh` (decisions against fake `/proc`, cgroup and
+power-supply trees) and `tests/freeze_e2e.sh` (real scopes, a real attached tmux
+client and the real hooks).

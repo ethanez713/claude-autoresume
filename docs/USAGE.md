@@ -72,6 +72,10 @@ Latch and resume apply to Claude panes. Grok panes on a server that already has 
 
 Claude Code's own Remote Control reconnects across sleep and network blips when *"Enable Remote Control for all sessions"* is on. What remains is a footer that reads `/rc failed` after that recovery is exhausted. Set `CCAR_RC_ENABLE=1` and the monitor re-types `/remote-control` into a pane it can show is idle. The rules are in [DESIGN.md](DESIGN.md) §8a.
 
+### Battery
+
+On battery, the monitor freezes a Claude session that has been idle for 10 minutes and is not on your screen, so it uses no CPU at all. Switching to its window thaws it before your first keystroke reaches it. A frozen session cannot receive Remote Control messages, so nothing is frozen while you are plugged in. `CCAR_FREEZE_WHEN` (`battery`, `always`, `never`) and `CCAR_FREEZE_IDLE_SECONDS` control it, and it needs a systemd user manager. Sessions started before it was enabled are frozen only after a relaunch. The rules are in [DESIGN.md](DESIGN.md) §8b.
+
 ### Operating the monitor
 
 Bash reads `monitor.sh` once, at start. After you edit it, stop the pid in `~/.claude/autoresume/monitor.pid` and run `claude` again (or end the session and start it again).
@@ -82,7 +86,7 @@ tail -f ~/.claude/autoresume/monitor.log     # monitor log
 tmux -L ccar kill-session -t cc              # end the fallback session
 ```
 
-`~/.claude/autoresume/stats.jsonl` is a heartbeat the monitor appends: its CPU over the window, and how many panes were registered, running, and busy. Inspect it with `tail` or `jq`. `CCAR_STATS_SECONDS=0` turns it off.
+`~/.claude/autoresume/stats.jsonl` is a heartbeat the monitor appends: its CPU over the window, and how many panes were registered, running, busy, and frozen. Inspect it with `tail` or `jq`. `CCAR_STATS_SECONDS=0` turns it off.
 
 ## Test suites
 

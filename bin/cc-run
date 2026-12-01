@@ -56,6 +56,10 @@ chmod 700 "$CCAR_STATE_DIR" "$CCAR_PANES_DIR"
 
 # shellcheck source=/dev/null
 source "$here/bin/ccar-lib.sh"   # register_pane, start_monitor
+# shellcheck source=/dev/null
+source "$here/bin/ccar-freeze.sh"  # freeze_launch_prefix
+scope_pre=()
+freeze_launch_prefix scope_pre
 
 # ---- In-tmux: run Claude in THIS pane — no nested server, no new window ------
 # Already inside tmux: the whole point is NOT to spin up a separate server and
@@ -85,9 +89,9 @@ if [ -n "${TMUX:-}" ]; then
     mod_args=(--plugin-dir "$mod_dir")
   fi
   if [ "$reconnect" -eq 1 ]; then
-    exec claude "${mod_args[@]}" "$@"                            # --continue/--resume: native semantics
+    exec "${scope_pre[@]}" claude "${mod_args[@]}" "$@"                            # --continue/--resume: native semantics
   else
-    exec claude "${mod_args[@]}" --session-id "$(uuidgen)" "$@"  # fresh conversation, like native
+    exec "${scope_pre[@]}" claude "${mod_args[@]}" --session-id "$(uuidgen)" "$@"  # fresh conversation, like native
   fi
 fi
 
@@ -113,11 +117,17 @@ done
 # auto-closes when claude exits (no stale windows piling up). exec bypasses the
 # `claude` alias via execvp(), so there's no recursion and no `command` needed.
 mod_q="$(mod_plugin_quoted)"
+# The window's shell takes the tmux server's environment, not ours, so the
+# scope launch carries the user-manager address it was checked against.
+exec_q="exec"
+if [ "${#scope_pre[@]}" -gt 0 ]; then
+  exec_q="XDG_RUNTIME_DIR=$(printf '%q' "$XDG_RUNTIME_DIR") exec$(printf ' %q' "${scope_pre[@]}")"
+fi
 if [ "$reconnect" -eq 1 ]; then
-  cmd="exec claude${mod_q:+ $mod_q}"
+  cmd="$exec_q claude${mod_q:+ $mod_q}"
 else
   session_id="$(uuidgen)"
-  cmd="exec claude${mod_q:+ $mod_q} --session-id $session_id"
+  cmd="$exec_q claude${mod_q:+ $mod_q} --session-id $session_id"
 fi
 for arg in "$@"; do
   cmd+=" $(printf '%q' "$arg")"
