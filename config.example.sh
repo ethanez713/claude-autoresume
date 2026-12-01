@@ -36,6 +36,29 @@ CCAR_PANES_DIR="$CCAR_STATE_DIR/panes"
 # below for the fallback.
 CCAR_BUSY_DIR="$CCAR_STATE_DIR/busy"
 
+# --- idle freeze -------------------------------------------------------------
+# An idle Claude session still wakes ~165 times a second and burns ~1.5% of a
+# core doing nothing. When this applies, the monitor freezes the session of an
+# idle pane nobody can see (cgroup v2 freezer: zero CPU, zero wakeups) and the
+# tmux hook bin/cc-thaw thaws it the instant a client can see it again — before
+# your first keystroke reaches it. The monitor also thaws a pane before it types
+# into it (resume, /remote-control) and thaws everything when this stops
+# applying or the monitor exits.
+#   battery  only while every mains supply is offline. A frozen session cannot
+#            receive Remote Control messages, so on AC nothing is frozen and
+#            your phone reaches every session exactly as before.
+#   always   on AC too.
+#   never    off; cc-run launches claude exactly as without this feature.
+# Needs a reachable systemd --user manager (cc-run launches each claude in its
+# own scope under ccar.slice); without one, claude launches as before and is
+# simply never frozen. Sessions started before this was on are not in a scope
+# and stay unfrozen until relaunched.
+CCAR_FREEZE_WHEN=battery
+# How long a pane must have been idle (no turn, no subagent, no background job,
+# no dialog) before it may be frozen. Its screen must also hold still for
+# CCAR_SETTLE_SECONDS, so a turn no hook announced is never frozen mid-flight.
+CCAR_FREEZE_IDLE_SECONDS=600
+
 # --- signal sources ----------------------------------------------------------
 # Authoritative reset time, written by the patched statusline.py (see PLAN.md §3a).
 CCAR_STATE_JSON="$CCAR_STATE_DIR/state.json"

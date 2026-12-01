@@ -680,10 +680,10 @@ stats_emit() { # $1 = force — close the window even when it is shorter than CC
     case "${pane_busy[$k]}" in 1) busy=$(( busy + 1 )) ;; bg) bg=$(( bg + 1 )) ;; esac
   done
   for k in "${!attached[@]}";  do [ "${attached[$k]}" = yes ] && att=$(( att + 1 )); done
-  printf '{"ts":"%s","window_s":%d,"cpu_ms":%d,"cpu_pct":%d.%d,"polls":%d,"frames":%d,"registered":%d,"claude":%d,"busy":%d,"bg":%d,"servers_attached":%d,"latched":%d}\n' \
+  printf '{"ts":"%s","window_s":%d,"cpu_ms":%d,"cpu_pct":%d.%d,"polls":%d,"frames":%d,"registered":%d,"claude":%d,"busy":%d,"bg":%d,"servers_attached":%d,"latched":%d,"frozen":%d}\n' \
     "$(date -Is)" "$wall" "$(( dcpu * 10 ))" "$(( pct10 / 10 ))" "$(( pct10 % 10 ))" \
     "$stats_polls" "$stats_frames" "$(count "$poll_registry")" "$(count "$poll_panes")" \
-    "$busy" "$bg" "$att" "${#pane_latch[@]}" >>"$CCAR_STATS_JSONL"
+    "$busy" "$bg" "$att" "${#pane_latch[@]}" "$frozen_count" >>"$CCAR_STATS_JSONL"
   stats_last_ts=$now; stats_last_cpu=$t; stats_polls=0; stats_frames=0
   local max="${CCAR_STATS_MAX_BYTES:-262144}"
   if [ "$(stat -c%s "$CCAR_STATS_JSONL" 2>/dev/null || echo 0)" -gt "$max" ]; then
@@ -1126,6 +1126,7 @@ rc_backoff_minutes() { # $1 = 1-based attempt number; echoes minutes to wait bef
 rc_send() { # $1 = paneref
   local p="$1" pane cmd left
   pane="$(pr_pane "$p")"
+  thaw_before_send "$p"
   cmd="${CCAR_RC_COMMAND:-/remote-control}"
   if [ -n "${CCAR_RESUME_CLEAR:-}" ]; then
     # shellcheck disable=SC2086 # clear keys are intentionally word-split key names
@@ -1371,6 +1372,7 @@ wait_until() { # $1 = target epoch, $2 = mode; returns 1 if cancelled
 
 send_resume() { # $1 = paneref
   local p="$1" pane text; pane="$(pr_pane "$p")"
+  thaw_before_send "$p"
   if [ -n "${CCAR_RESUME_PREKEYS:-}" ]; then
     # shellcheck disable=SC2086 # prekeys are intentionally word-split key names
     txp "$p" send-keys -t "$pane" $CCAR_RESUME_PREKEYS
@@ -1504,6 +1506,7 @@ dismiss_limit_prompt() { # $1 = paneref, $2 = its captured screen; returns 0 onl
   [ $((now - last)) -lt "${CCAR_PROMPT_COOLDOWN_SECONDS:-15}" ] && return 1  # acted on it recently
   prompt_last_dismiss[$p]=$now       # one attempt per cooldown, whether we confirm or bail
   pane="$(pr_pane "$p")"
+  thaw_before_send "$p"
   max="${CCAR_LIMIT_PROMPT_MAX_NAV:-6}"
   for ((tries = 0; tries < max; tries++)); do
     if prompt_wait_selected "$(capture "$p")"; then
@@ -1606,7 +1609,7 @@ scan_panes() {
       *$'\n'"$p"$'\n'*) ;;
       *)
         unset 'pane_busy[$p]' 'pane_busy_snap[$p]' 'pane_hook_veto[$p]' 'pane_hook_veto_logged[$p]' 'pane_kind[$p]' \
-          'pane_hook_seen[$p]' 'pane_sub_seen[$p]' 'pane_mod[$p]'
+          'pane_hook_seen[$p]' 'pane_sub_seen[$p]' 'pane_mod[$p]' 'pane_idle_since[$p]'
         busy_file="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}/$(pane_key "$p")"
         rm -f "$busy_file" "$busy_file.sub" "$busy_file.mod" \
           "$(dirname "$busy_file")/.$(basename "$busy_file").sublock" 2>/dev/null
@@ -1614,6 +1617,7 @@ scan_panes() {
     esac
   done
   publish_any_busy    # poll_sleep skips its own call when the animation is off
+  apply_freeze
   idle_epoch last_scan_epoch   # deep idle's hourly backstop is measured from this scan
 }
 
@@ -1645,6 +1649,162 @@ should_resume() { # $1 = paneref
     history_shows_limit "$p" && return 0
   fi
   return 1
+}
+
+# --- idle freeze (CCAR_FREEZE_WHEN; mechanism in bin/ccar-freeze.sh) ---------
+# shellcheck source=/dev/null
+source "$here/bin/ccar-freeze.sh"
+declare -A pane_idle_since=()  # paneref -> raw epoch this monitor first saw it idle, this idle stretch
+declare -A thaw_hooks_on=()    # socket -> tmux server pid the thaw hooks were installed on
+freeze_power=""                # freeze_wanted at the last apply_freeze (1|0); deep idle wakes when it flips
+freeze_next_due=0              # raw epoch the next idle pane comes due for a freeze; 0 = none
+frozen_count=0                 # panes frozen after the last apply_freeze, for stats
+
+# The thaw path has to be on a server before anything there is frozen, and a
+# server started before this feature never had it. Index 49 keeps an operator's
+# own hook on the same event (see install_server_hooks in bin/ccar-lib.sh).
+ensure_thaw_hooks() { # $1 = socket
+  local s="$1" pid thaw ev
+  pid="$(tmux -S "$s" display-message -p '#{pid}' 2>/dev/null)"
+  [ -n "$pid" ] || return 1
+  [ "${thaw_hooks_on[$s]:-}" = "$pid" ] && return 0
+  thaw="$(printf '%q' "$here/bin/cc-thaw") '#{socket_path}'"
+  for ev in client-attached client-session-changed session-window-changed window-pane-changed; do
+    tmux -S "$s" set-hook -g "${ev}[49]" "run-shell -b \"$thaw\"" 2>/dev/null || return 1
+  done
+  for ev in pane-exited after-kill-pane window-unlinked session-closed; do
+    tmux -S "$s" set-hook -g "${ev}[49]" "run-shell -b \"$thaw exits\"" 2>/dev/null || return 1
+  done
+  thaw_hooks_on[$s]=$pid
+}
+
+load_hook_ts() { # $1 = paneref, $2 = varname: raw epoch of the pane's last hook event, or ""
+  local _f _s="" _t=""
+  cache_pane_key "$1"
+  _f="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}/${pane_key_cache[$1]}"
+  [ -f "$_f" ] && { IFS=$'\t' read -r _s _t 2>/dev/null <"$_f" || true; }
+  case "$_t" in ''|*[!0-9]*) _t="" ;; esac
+  printf -v "$2" '%s' "$_t"
+}
+
+thaw_all_frozen() { # $1 = why, for the log
+  local -a fz=()
+  local d
+  frozen_scopes fz
+  for d in "${fz[@]}"; do
+    scope_set_frozen "$d" 0 && log "thawed ${d##*/} ($1)"
+  done
+  frozen_count=0
+}
+
+# A frozen claude would leave our keys unread in its tty; thaw it first and give
+# the TUI a moment to wake. Its idle clock restarts, so the turn the keys start
+# has time to announce itself before the next freeze check.
+thaw_before_send() { # $1 = paneref
+  local pid dir now
+  pid="$(txp "$1" display-message -p -t "$(pr_pane "$1")" '#{pane_pid}' 2>/dev/null)"
+  [ -n "$pid" ] && scope_of_pid "$pid" dir && scope_frozen "$dir" || return 0
+  scope_set_frozen "$dir" 0 || return 0
+  idle_epoch now
+  pane_idle_since[$1]=$now
+  log "thawed pane $1 to send it keys"
+  sleep 0.5
+}
+
+# Runs at the end of every scan, in the main shell. Freezes each claude pane
+# that has been idle CCAR_FREEZE_IDLE_SECONDS, is on nobody's screen, and whose
+# screen holds still for CCAR_SETTLE_SECONDS. Thaws a frozen pane that came into
+# view (cc-thaw normally got there first), a frozen scope whose pane is gone,
+# and everything once freezing stops applying.
+apply_freeze() {
+  local want=0 now p s pane dir seen ts last due
+  freeze_wanted && want=1
+  freeze_power=$want
+  freeze_next_due=0
+  frozen_count=0
+  local -A sockets=() live=() scope=() seen_by=() age=() before=() touched=()
+  if [ "$want" = 1 ]; then
+    while IFS= read -r p; do
+      [ -n "$p" ] && sockets[$(pr_socket "$p")]=1
+    done <<<"$poll_registry"
+    for s in "${!sockets[@]}"; do
+      ensure_thaw_hooks "$s" || continue   # no thaw path, no freezing on that server
+      while IFS=$'\t' read -r pane dir seen; do
+        live[$dir]=1
+        scope[$s$'\t'$pane]=$dir
+        seen_by[$s$'\t'$pane]=$seen
+      done < <(scopes_on_socket "$s")
+    done
+  fi
+  local -a fz=() cand=()
+  frozen_scopes fz
+  for dir in "${fz[@]}"; do
+    if [ "$want" = 0 ]; then
+      scope_set_frozen "$dir" 0 && log "thawed ${dir##*/} (freezing no longer applies)"
+    elif [ -z "${live[$dir]:-}" ]; then
+      scope_set_frozen "$dir" 0 && log "thawed ${dir##*/} (its pane is gone)"
+    fi
+  done
+  if [ "$want" = 0 ]; then
+    pane_idle_since=()
+    return 0
+  fi
+  idle_epoch now
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if [ "${pane_busy[$p]:-}" != 0 ]; then
+      unset 'pane_idle_since[$p]'
+      continue
+    fi
+    [ -n "${pane_idle_since[$p]:-}" ] || pane_idle_since[$p]=$now
+    dir="${scope[$p]:-}"
+    [ -n "$dir" ] || continue
+    if scope_frozen "$dir"; then
+      if [ "${seen_by[$p]}" = 1 ]; then
+        scope_set_frozen "$dir" 0 && log "thawed pane $p (in view)"
+      else
+        frozen_count=$((frozen_count + 1))
+      fi
+      continue
+    fi
+    [ "${seen_by[$p]}" = 1 ] && continue
+    last=${pane_idle_since[$p]}
+    load_hook_ts "$p" ts
+    [ -n "$ts" ] && [ "$ts" -gt "$last" ] && last=$ts
+    due=$(( last + ${CCAR_FREEZE_IDLE_SECONDS:-600} ))
+    if [ "$now" -lt "$due" ]; then
+      { [ "$freeze_next_due" = 0 ] || [ "$due" -lt "$freeze_next_due" ]; } && freeze_next_due=$due
+      continue
+    fi
+    age[$p]=$(( now - last ))
+    cand+=("$p")
+  done <<<"$poll_panes"
+  [ "${#cand[@]}" -gt 0 ] || return 0
+  # A turn no hook announced (a background-task notification on a server nobody
+  # is attached to) reads as idle; a screen that is still painting is the tell.
+  for p in "${cand[@]}"; do before[$p]="$(hash_of "$(capture "$p")")"; done
+  sleep "${CCAR_SETTLE_SECONDS:-2}"
+  for p in "${cand[@]}"; do
+    if [ "$(hash_of "$(capture "$p")")" != "${before[$p]}" ]; then
+      due=$(( now + CCAR_POLL_SECONDS ))
+      { [ "$freeze_next_due" = 0 ] || [ "$due" -lt "$freeze_next_due" ]; } && freeze_next_due=$due
+      continue
+    fi
+    scope_set_frozen "${scope[$p]}" 1 || continue
+    log "froze pane $p (idle ${age[$p]}s, not in view)"
+    frozen_count=$((frozen_count + 1))
+    touched[$(pr_socket "$p")]=1
+  done
+  # A client may have switched to a pane during the settle; its hook then ran
+  # against a scope that was not frozen yet, so this pass is what thaws it.
+  for s in "${!touched[@]}"; do
+    while IFS=$'\t' read -r pane dir seen; do
+      if [ "$seen" = 1 ] && scope_frozen "$dir"; then
+        scope_set_frozen "$dir" 0 && log "thawed pane $s:$pane (came into view while freezing)"
+        frozen_count=$((frozen_count - 1))
+      fi
+    done < <(scopes_on_socket "$s")
+  done
 }
 
 count() { [ -z "$1" ] && echo 0 || grep -c . <<<"$1"; }
@@ -1723,7 +1883,7 @@ deep_idle_wait() {
   step_s=$sec
   [ "$step_s" -lt 1 ] && step_s=1
   local dir="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}"
-  local act="$dir/.activity" marker="$dir/.idle-mark"
+  local act="$dir/.activity" marker="$dir/.idle-mark" focus="$dir/.focus" power
   # An event that lands while the marker is created has to wake us. -nt
   # compares against the marker, so a touch that finishes before the marker
   # exists would otherwise sleep until the next event or the hourly scan, and
@@ -1739,6 +1899,14 @@ deep_idle_wait() {
     [ -f "$act" ] && [ "$act" -nt "$marker" ] && return 0
     for pid in "${pids[@]}"; do [ -d "/proc/$pid" ] || return 0; done
     idle_epoch now
+    # Freezing: a pane coming due, the power source flipping, or a pane leaving
+    # view (cc-thaw stamps .focus) each need a scan.
+    [ "$freeze_next_due" -gt 0 ] && [ "$now" -ge "$freeze_next_due" ] && return 0
+    if [ -n "$freeze_power" ]; then
+      if freeze_wanted; then power=1; else power=0; fi
+      [ "$power" = "$freeze_power" ] || return 0
+    fi
+    [ -f "$focus" ] && [ "$focus" -nt "$marker" ] && return 0
     [ $(( now - last_scan_epoch )) -ge "$budget" ] && return 0
     idle_epoch before
     idle_pause "$chunk"
@@ -1768,6 +1936,12 @@ if [ "${BASH_SOURCE[0]}" != "$0" ]; then
 fi
 
 log "monitor started (pid $$)"
+# Never leave a session frozen behind a monitor that is no longer around to
+# thaw it on AC. (cc-thaw still thaws a frozen pane the moment it is viewed.)
+trap 'thaw_all_frozen "monitor exiting"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 idle_since=0
 while :; do
   if [ -e "$CANCEL_FILE" ]; then
