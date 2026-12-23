@@ -71,7 +71,7 @@ CCAR_STATS_JSONL="$CCAR_STATE_DIR/stats.jsonl"
 # We deliberately do NOT match the softer "approaching limit" warning — only the
 # actual pause. "session" is the 5-hour window; the on-screen time is just the
 # local render of rate_limits.five_hour.resets_at (the authoritative signal).
-CCAR_DETECT_REGEX="(hit your (session|usage) limit|usage limit reached|session limit.*reset)"
+CCAR_DETECT_REGEX="(hit your ([0-9]+-hour|session|weekly|usage) limit|usage limit reached|your usage limit has reset|session limit.*reset)"
 # How often to run the FULL scan (limit detection, usage state, rc check).
 # This is the monitor's dominant running cost, and it does not need to be quick:
 # the resume fires at the reset time read from state.json, not at poll

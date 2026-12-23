@@ -20,7 +20,7 @@ CCAR_STATE_JSON="$tmp/state.json"
 : >"$CCAR_LOG"
 # A user config.sh can set this to anything. The stale case is 10 minutes.
 CCAR_MOD_FRESH_SECONDS=180
-CCAR_DETECT_REGEX="(hit your (session|usage) limit|usage limit reached|session limit.*reset)"
+CCAR_DETECT_REGEX="(hit your ([0-9]+-hour|session|weekly|usage) limit|usage limit reached|your usage limit has reset|session limit.*reset)"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -127,6 +127,29 @@ check "expiry is logged once" "1" "$(drop_n)"
 scan_panes
 check "a second stale scan does not log expiry again" "1" "$(drop_n)"
 check "the pane stays latched" "seen" "$(latch_of)"
+
+echo "a claim that only aged while the machine slept is still fresh"
+unlatch_pane "$pr"
+write_claim parked
+touch -d '2 hours ago' "$CCAR_BUSY_DIR/$key.mod"
+last_scan_epoch=$(( $(date +%s) - 7190 ))
+scan_panes
+check "the pane is left to the plugin on wake" "none" "$(latch_of)"
+check "it keeps the hourglass" "1" "$(parked_of)"
+scan_gap_until=0
+scan_panes
+check "a claim not rewritten after the allowance expires" "seen" "$(latch_of)"
+unlatch_pane "$pr"
+
+echo "pause wording"
+for line in "You've hit your 5-hour limit · resets 12:30am (America/New_York)" \
+            "You've hit your weekly limit · resets Dec 27" \
+            "Usage limit reached · limit resets 3:45pm" \
+            "⚠Your usage limit has reset"; do
+  screen_shows_limit "$line" && ok "paused: $line" || bad "paused: $line"
+done
+screen_shows_limit "Your claude.ai usage limit has reset. Continue the task" \
+  && bad "the native continuation prompt is not a pause" || ok "the native continuation prompt is not a pause"
 
 echo "should_resume"
 write_claim watch

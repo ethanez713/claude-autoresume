@@ -218,7 +218,7 @@ clear-the-box step don't apply.
 - **Handoff contract.** The mod writes `$CCAR_BUSY_DIR/<pane key>.mod`, holding
   `watch|parked<TAB><epoch>`, every 60 s. It stamps `.activity` when the state changes,
   and removes the file at session end. While the file is younger than
-  `CCAR_MOD_FRESH_SECONDS`, the monitor neither latches nor resumes that pane. It still
+  `CCAR_MOD_FRESH_SECONDS` (time the machine slept not counted), the monitor neither latches nor resumes that pane. It still
   answers the limit choice dialog, and takes the hourglass from `parked`. A stale or
   missing file returns the pane to §4, so a session without the mod is still covered.
 

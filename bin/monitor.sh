@@ -403,6 +403,7 @@ mod_owned() { # $1 = paneref
   [ -f "$f" ] || return 1
   idle_epoch now
   mtime=$(stat -c %Y "$f" 2>/dev/null) || return 1
+  [ "$now" -lt "$scan_gap_until" ] && now=$(( now - scan_gap ))
   [ $(( now - mtime )) -le "${CCAR_MOD_FRESH_SECONDS:-180}" ] || return 1
   IFS=$'\t' read -r claim _ <"$f" 2>/dev/null || true
   case "$claim" in
@@ -413,6 +414,20 @@ mod_owned() { # $1 = paneref
     printf -v "$2" '%s' "$claim"
   fi
   return 0
+}
+
+# While the machine sleeps the plugin cannot rewrite its claim, and on wake this
+# monitor may scan first. Without the allowance it would take the pane and type
+# into it while the plugin sends its own resume.
+scan_gap=0        # seconds the last long gap between scans lasted
+scan_gap_until=0  # raw epoch until which claims are aged without that gap
+note_scan_gap() {
+  local now
+  idle_epoch now
+  if [ "${last_scan_epoch:-0}" -gt 0 ] && [ $(( now - last_scan_epoch )) -gt 60 ]; then
+    scan_gap=$(( now - last_scan_epoch ))
+    scan_gap_until=$(( now + ${CCAR_MOD_FRESH_SECONDS:-180} ))
+  fi
 }
 
 # Mirror a fresh Mod claim onto the hourglass and drop any latch. Runs before
@@ -1534,6 +1549,7 @@ dismiss_limit_prompt() { # $1 = paneref, $2 = its captured screen; returns 0 onl
 scan_panes() {
   local p scr ustate was busy_file
   attached=()                # re-probe each scan: attaching must light the indicator back up
+  note_scan_gap
   refresh_state_cache        # main-shell context, so the mtime cache persists across polls
   ustate="$(usage_state)"
   # Before publish_busy: the hourglass reads pane_parked, and a Mod flip has to
