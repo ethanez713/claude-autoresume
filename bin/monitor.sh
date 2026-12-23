@@ -149,15 +149,17 @@ pane_alive() { # $1 = paneref: true if the pane still exists on its server
   [ -n "$(txp "$1" display-message -p -t "$(pr_pane "$1")" '#{pane_id}' 2>/dev/null)" ]
 }
 
-# Distinct "<socket>\t<session>" among live registered panes — the countdown is
-# painted on every session that currently has a watched pane.
+# Distinct "<socket>\t<session id>" among live registered panes — the countdown is
+# painted on every session that currently has a watched pane. The id is asked of
+# tmux because the name in the registry goes stale when the session is renamed.
 live_sessions() {
-  local f socket session pane dir
+  local f socket pane session
   [ -d "$CCAR_PANES_DIR" ] || return
   for f in "$CCAR_PANES_DIR"/*; do
     [ -e "$f" ] || continue
-    IFS=$'\t' read -r socket session pane dir <"$f" || continue
-    pane_alive "$socket"$'\t'"$pane" && printf '%s\t%s\n' "$socket" "$session"
+    IFS=$'\t' read -r socket _ pane _ <"$f" || continue
+    session="$(tmux -S "$socket" display-message -p -t "$pane" '#{session_id}' 2>/dev/null)"
+    [ -n "$session" ] && printf '%s\t%s\n' "$socket" "$session"
   done | sort -u
 }
 # The countdown changes status-right's width with no tmux hook firing, so the
