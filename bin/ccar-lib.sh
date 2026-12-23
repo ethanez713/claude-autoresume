@@ -241,17 +241,19 @@ _tui_render() { # $1=n $2=cursor $3=sel $4=drawn-before(0/1); items in $tui_item
 # Interactive multi-select. Items arrive one per line on stdin; the chosen ones
 # are printed one per line on stdout; return 1 if the user cancels. All items
 # start selected. With no controlling terminal (a pipe, cc-attach -y) it cannot
-# prompt, so it selects everything and returns 0.
-tui_multiselect() {
+# prompt, so it selects everything and returns 0. The body is a subshell so that its
+# exit trap can put the terminal back, on Ctrl-C too.
+tui_multiselect() (
   local -a tui_items=(); local line n cur=0 sel="" i tok action drawn=0 saved
   while IFS= read -r line; do tui_items+=("$line"); done
   n=${#tui_items[@]}
-  [ "$n" -gt 0 ] || return 1
+  [ "$n" -gt 0 ] || exit 1
   for ((i = 0; i < n; i++)); do sel+=1; done
   if ! { exec 3<>/dev/tty; } 2>/dev/null; then
-    printf '%s\n' "${tui_items[@]}"; return 0
+    printf '%s\n' "${tui_items[@]}"; exit 0
   fi
   saved="$(stty -g <&3 2>/dev/null)"
+  trap 'printf "\033[?25h" >&3; stty "$saved" <&3 2>/dev/null' EXIT
   stty -echo -icanon <&3 2>/dev/null
   printf '\033[?25l' >&3   # hide cursor
   _tui_render "$n" "$cur" "$sel" "$drawn"; drawn=1
@@ -261,12 +263,10 @@ tui_multiselect() {
     _tui_render "$n" "$cur" "$sel" "$drawn"
     case "$action" in confirm|cancel) break ;; esac
   done
-  printf '\033[?25h' >&3   # show cursor
-  [ -n "$saved" ] && stty "$saved" <&3 2>/dev/null
-  exec 3>&- 3<&-
-  [ "$action" = cancel ] && return 1
+  [ "$action" = cancel ] && exit 1
   for ((i = 0; i < n; i++)); do [ "${sel:$i:1}" = 1 ] && printf '%s\n' "${tui_items[$i]}"; done
-}
+  exit 0   # not the loop's status, which is 1 when the last row is unticked
+)
 
 # Directory of the Claude Code Mod, when this checkout contains the plugin.
 # Interactive launches pass it as --plugin-dir so the plugin can take over
