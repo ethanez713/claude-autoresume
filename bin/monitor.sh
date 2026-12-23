@@ -92,6 +92,7 @@ deep_idle_fd=""                   # fifo for the fork-free quiet pause; see ensu
 # absolute server epoch, not derived from the local clock.
 clock_offset=0          # seconds to add to `date +%s` to get true wall time
 clock_last_resync=0     # raw `date +%s` at the last reconcile attempt (gates cadence)
+clock_host_down=0       # 1 while the host clock cannot be read, so that is logged once
 # Command that prints the true wall-clock UNIX epoch. Default reads the Windows
 # host clock (WSL); 100% local, no network. Set CCAR_HOST_TIME_CMD="" to disable
 # reconciliation (offset stays 0 -> identical to plain `date`), e.g. on native
@@ -127,7 +128,12 @@ reconcile_clock() {
     return 0
   fi
   clock_last_resync="$raw"
-  host="$(host_epoch)" || { log "clock reconcile: host time unavailable; keeping offset ${clock_offset}s"; return 0; }
+  if ! host="$(host_epoch)"; then
+    [ "$clock_host_down" = 1 ] || log "clock reconcile: host time unavailable; keeping offset ${clock_offset}s"
+    clock_host_down=1
+    return 0
+  fi
+  clock_host_down=0
   new=$((host - raw))
   local delta=$((new - clock_offset)); delta="${delta#-}"  # abs change since last offset
   [ "$delta" -ge "$CCAR_CLOCK_DRIFT_WARN_SECONDS" ] && \
@@ -268,7 +274,7 @@ install_busy_format() {
   # wipes this option along with the format, so a mismatch (or an absent sig)
   # re-applies; a changed CCAR_BUSY_* config after a monitor restart re-applies
   # too, since the sig differs.
-  sig="$CCAR_BUSY_NAME_FORMAT"$'\n'"${CCAR_BUSY_TITLE_FORMAT:-}"$'\n'"${CCAR_GROK_IDLE_GLYPH:-}"$'\n'"${CCAR_LIMIT_GLYPH:-}"$'\n'"${CCAR_ASK_GLYPH:-}"
+  sig="$CCAR_BUSY_NAME_FORMAT"$'\n'"${CCAR_BUSY_TITLE_FORMAT:-}"$'\n'"${CCAR_GROK_IDLE_GLYPH:-}"$'\n'"${CCAR_LIMIT_GLYPH:-}"$'\n'"${CCAR_ASK_GLYPH:-}"$'\n'"${CCAR_BG_JOB_GLYPH:-}"$'\n'"${CCAR_BUSY_GLYPHS:-}"$'\n'"${CCAR_GROK_BUSY_GLYPHS:-}"
   while IFS=$'\t' read -r socket session; do
     [ "$(tmux -S "$socket" show-options -gv @ccar_fmt_sig 2>/dev/null)" = "$sig" ] && continue
     for opt in window-status-format window-status-current-format; do

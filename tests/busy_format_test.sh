@@ -56,6 +56,10 @@ CCAR_BUSY_NAME_FORMAT='<#{@ccar_busy}#{window_name}>'
 install_busy_format
 is "a config change re-derives from the stashed original" '#I:<#{@ccar_busy}#{window_name}>#F' "$(opt window-status-format)"
 CCAR_BUSY_NAME_FORMAT="$(grep -o "^CCAR_BUSY_NAME_FORMAT=.*" "$CCAR_CONFIG" | cut -d"'" -f2)"
+CCAR_BG_JOB_GLYPH='§'
+install_busy_format
+is "a changed glyph is published again" '§' "$(opt @ccar_bg_job)"
+CCAR_BG_JOB_GLYPH='✻'
 
 # The bug this guards: a kill-server + rebuild from cc-run/cc-attach does not
 # restart an already-live monitor, so the rebuilt server starts with stock
