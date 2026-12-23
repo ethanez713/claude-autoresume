@@ -1,0 +1,3 @@
+# Variables cross files here: config.sh sets what every script reads, a library
+# fills variables its callers name, and tests set the globals of what they source.
+disable=SC2034,SC2154

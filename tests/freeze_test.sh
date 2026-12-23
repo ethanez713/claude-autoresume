@@ -143,7 +143,7 @@ check "a frozen pane in view is thawed" 0 "$(frozen a.scope)"
 
 reset
 pane_idle_since[$pa]=$old; pane_idle_since[$pb]=$old
-pane_busy[$pa]=1; pane_busy[$pb]=bg
+pane_busy[$pa]=1; pane_busy[$pb]="bg"
 apply_freeze
 check "working or background panes stay live" "0 0" "$(frozen a.scope) $(frozen b.scope)"
 check "and lose their idle clock" "" "${pane_idle_since[$pa]:-}${pane_idle_since[$pb]:-}"

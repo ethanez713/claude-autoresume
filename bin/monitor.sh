@@ -805,7 +805,7 @@ hook_needs_publish() { # $1 = paneref
   want=0
   [ "$hook" = ask ] && want=ask
   [ "$want" = 0 ] && [ "$hook" = 1 ] && want=1
-  [ "$want" = 0 ] && [ "$sub" = 1 ] && want=bg
+  [ "$want" = 0 ] && [ "$sub" = 1 ] && want="bg"
   [ "$published" != "$want" ]
 }
 

@@ -190,11 +190,11 @@ tui_apply_key() { # $1=n $2=cursor $3=sel $4=key
     down)   cur=$(( (cur + 1) % n )) ;;
     toggle) for ((i = 0; i < n; i++)); do
               if [ "$i" -eq "$cur" ]; then
-                [ "${sel:$i:1}" = 1 ] && out+=0 || out+=1
+                [ "${sel:$i:1}" = 1 ] && out+="0" || out+="1"
               else out+="${sel:$i:1}"; fi
             done; sel="$out" ;;
-    all)    sel=""; for ((i = 0; i < n; i++)); do sel+=1; done ;;
-    none)   sel=""; for ((i = 0; i < n; i++)); do sel+=0; done ;;
+    all)    sel=""; for ((i = 0; i < n; i++)); do sel+="1"; done ;;
+    none)   sel=""; for ((i = 0; i < n; i++)); do sel+="0"; done ;;
     confirm) action=confirm ;;
     cancel)  action=cancel ;;
   esac
@@ -248,7 +248,7 @@ tui_multiselect() (
   while IFS= read -r line; do tui_items+=("$line"); done
   n=${#tui_items[@]}
   [ "$n" -gt 0 ] || exit 1
-  for ((i = 0; i < n; i++)); do sel+=1; done
+  for ((i = 0; i < n; i++)); do sel+="1"; done
   if ! { exec 3<>/dev/tty; } 2>/dev/null; then
     printf '%s\n' "${tui_items[@]}"; exit 0
   fi
