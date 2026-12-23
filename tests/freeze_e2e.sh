@@ -44,8 +44,8 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$3', want '$2')";
 # A pane process that never stops ticking, so frozen vs live shows in its CPU.
 worker="$(printf ' %q' "${scope_pre[@]}") bash -c 'while :; do :; sleep 0.05; done'"
 tmux -S "$sock" -f /dev/null new-session -d -s e2e -x 120 -y 30 "exec$worker"
-tmux -S "$sock" new-window -d -t e2e "exec$worker"
-script -qfc "tmux -S '$sock' attach -t e2e:0" /dev/null >/dev/null 2>&1 &
+tmux -S "$sock" new-window -d -t e2e: "exec$worker"
+TERM=xterm-256color script -qfc "tmux -S '$sock' attach -t e2e:0" /dev/null >/dev/null 2>&1 &
 client=$!
 for _ in $(seq 50); do [ -n "$(tmux -S "$sock" list-clients 2>/dev/null)" ] && break; command sleep 0.1; done
 

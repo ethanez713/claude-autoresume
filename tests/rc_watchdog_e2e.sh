@@ -36,7 +36,7 @@ footer_transient="  Opus 5 hi 💡 · Ctx 8% · ⧗ 99% 03:10 · 🖿 /proj     
 
 make_pane() { # $1 = window name, $2 = footer line, $3 = optional body command
   local name="$1" footer="$2" body="${3:-}" id
-  tmux -S "$sock" new-window -t rc -n "$name" \
+  tmux -S "$sock" new-window -t rc: -n "$name" \
     "clear; printf '  a previous answer\n\n'; ${body}${body:+;} printf '❯${nb}\n──────────────────────\n%s\n  ⏵⏵ auto mode on (shift+tab to cycle)\n' '$footer'; cat"
   sleep 0.6
   id="$(tmux -S "$sock" display-message -p -t "$name" '#{pane_id}')"

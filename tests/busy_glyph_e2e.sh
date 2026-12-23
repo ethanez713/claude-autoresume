@@ -33,10 +33,10 @@ trap cleanup EXIT
 mkdir -p "$tmp/state/panes" "$tmp/state/busy" "$tmp/bin"
 # The monitor only *resumes* panes whose foreground command is claude/node
 # (CCAR_FOREGROUND_CMDS). Glyphs also follow grok, discovered by command name
-# on the same socket. Copies of `sleep` named `claude`/`grok` block a pane open
-# with the right pane_current_command, no tokens spent.
-cp "$(command -v sleep)" "$tmp/bin/claude"
-cp "$(command -v sleep)" "$tmp/bin/grok"
+# on the same socket. Copies of bash named `claude`/`grok` hold a pane open with
+# the right pane_current_command, no tokens spent.
+cp "$(command -v bash)" "$tmp/bin/claude"
+cp "$(command -v bash)" "$tmp/bin/grok"
 export PATH="$tmp/bin:$PATH"
 cat > "$tmp/config.sh" <<EOF
 source "$repo/config.example.sh"
@@ -64,7 +64,7 @@ tm() { tmux -L "$sock" "$@"; }
 # in a command substitution: a subshell would swallow the assignments.
 pane=""
 build_server() {
-  tm -f "$HOME/.tmux.conf" new-session -d -s e2e -n '✳ work' 'claude 600'
+  tm -f "$HOME/.tmux.conf" new-session -d -s e2e -n '✳ work' 'claude -c "read -r _"'
   tm set-option -g window-status-format '#I:#W'
   tm set-option -g window-status-current-format '#I:#W'
   socket_path="$(tm display-message -p '#{socket_path}')"
@@ -139,7 +139,7 @@ echo
 echo "grok pane discovered on the same socket, glyph from the title"
 # Not registered: grok_panes_on walks list-panes on the claude pane's socket.
 # No client attached: title scrape is cheap enough to run anyway.
-tm new-window -t e2e -n '✳ grokproj' 'grok 600'
+tm new-window -t e2e: -n '✳ grokproj' 'grok -c "read -r _"'
 gropane="$(tm list-panes -t e2e:1 -F '#{pane_id}' | head -1)"
 tm select-pane -t "$gropane" -T '⠋ - Thinking - widget - grok'
 wait_for '[ "$(tm show-options -w -t e2e:1 -v @ccar_busy 2>/dev/null)" = 1 ]' 10

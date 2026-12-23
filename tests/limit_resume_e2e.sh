@@ -68,7 +68,7 @@ sleep 4
 STUB
 
 add() { # $1 = window name, $2 = command
-  local pane; pane="$(tm new-window -d -P -F '#{pane_id}' -t t -n "$1" -e "OUT=$tmp/$1.out" "$2")"
+  local pane; pane="$(tm new-window -d -P -F '#{pane_id}' -t t: -n "$1" -e "OUT=$tmp/$1.out" "$2")"
   mkdir -p "$tmp/$1.out"
   printf '%s\tt\t%s\t%s\n' "$sock" "$pane" "$tmp" >"$tmp/state/panes/$1"
 }

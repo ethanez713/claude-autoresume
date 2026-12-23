@@ -31,7 +31,7 @@ row_for() { [ -e "$tmp/panes/$1" ] && echo kept || echo gone; }
 settle_to() { for _ in $(seq 50); do [ "$(rows)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
 
 tm -f /dev/null new-session -d -s t 'sleep 300'
-for i in 1 2 3; do tm new-window -d -t t 'sleep 300'; done
+for i in 1 2 3; do tm new-window -d -t t: 'sleep 300'; done
 for w in 0 1 2 3; do
   printf '%s\t%s\t%s\t%s\n' "$sock" t "$(tm display-message -p -t "t:$w" '#{pane_id}')" "$tmp" >"$tmp/panes/w$w"
 done

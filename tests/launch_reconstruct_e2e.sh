@@ -72,7 +72,7 @@ row %1 "$beta"  r1
 tmux -L "$drv" new-session -d -s d -x 150 -y 45 -c "$tmp"
 sleep 1
 
-dw="$(tmux -L "$drv" new-window -P -F '#{window_id}' -t d -c "$gamma")"
+dw="$(tmux -L "$drv" new-window -P -F '#{window_id}' -t d: -c "$gamma")"
 sleep 1
 screen()  { tmux -L "$drv" capture-pane -p -t "$dw"; }
 windows() { tmux -L "$sock" list-windows -t recon -F '#{@ccar_dir}' 2>/dev/null | tr '\n' ' '; }
