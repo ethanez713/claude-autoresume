@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Unit-style tests by default. --e2e also runs every script that starts a
-# tmux server: the *_e2e.sh files, plus busy_format_test.sh and
-# reconstruct_test.sh. Those two are format and liveness checks on a
-# throwaway socket, gated with the end-to-end runs because CI's Ubuntu
-# image has no tmux. tests/run.sh (no flag) is what CI runs.
+# The tests that need no tmux server by default; --e2e adds the ones that start one,
+# always on a throwaway socket.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 

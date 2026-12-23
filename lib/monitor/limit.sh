@@ -77,18 +77,10 @@ print(used + "\x1f" + resets + "\x1f" + captured)
 PY
 }
 
-# state.json is (re)written by the status line only while a session is actively
-# rendering it; once everything pauses it stops changing. usage_state() runs on
-# EVERY poll and every wait iteration, and it used to shell out to python3 each
-# time just to parse this tiny file — thousands of interpreter startups across a
-# multi-hour idle wait. Each python3 (~30 MB RSS) bumps the WSL2 VM's memory
-# high-water mark, which the VM does not hand back to Windows, so the guest keeps
-# looking bloated long after the spawns are gone. We cache the parsed fields
-# keyed on the file's mtime: python3 runs only when the file actually changed
-# (i.e. a session is live and writing it), and NOT AT ALL while idle/paused. A
-# missing file needs no python at all. `stat` is a ~100 KB coreutils call —
-# orders of magnitude lighter than a python startup — so the steady-state idle
-# cost drops to one stat per poll.
+# usage_state() runs on every poll and every wait iteration, and a python3 startup
+# each time would add up over a night's wait: on WSL2 the guest never hands that
+# memory back to Windows. So the parsed fields are cached, and python3 runs only
+# when the file's mtime moves.
 #
 # IMPORTANT: the cache lives in these globals and refresh_state_cache() must run
 # in the MAIN shell, not a subshell — scan_panes (its only caller) runs directly

@@ -1,7 +1,7 @@
 # Using claude-autoresume
 
 Everything past the quick start: joining and reopening sessions, rendering, the window
-glyphs, the remote-control watchdog, operating the monitor, and the test suites. Detection
+glyphs, the remote-control watchdog, and operating the monitor. Detection
 and resume are specified in [DESIGN.md](DESIGN.md).
 
 ## Sessions
@@ -10,7 +10,7 @@ Inside a wrapped session, `/autoresume-cancel` drops that session's pending resu
 
 Inside tmux, your prefix then `X` is the same cancel (`CCAR_CANCEL_KEY`). Prefix then `d` detaches the fallback session; a later `claude` or `cc-attach` walks back in. Use those commands to attach. They set `TERM` the way the launcher does, so Claude's TUI renders. A hand-rolled `tmux -L ccar attach` uses the shell's `TERM` and garbles the screen.
 
-Non-interactive `claude` is the real CLI: `-p` / `--print`, subcommands (`mcp`, `doctor`, `update`, `auth`, …), `--version`, `--help`, and any piped stdin. The launcher `exec`s `claude`, which bypasses the alias.
+Non-interactive `claude` is the real CLI: `-p` / `--print`, subcommands (`mcp`, `doctor`, `update`, `auth`, …), `--version`, `--help`, and any launch with stdin or stdout piped. The launcher `exec`s `claude`, which bypasses the alias.
 
 A plain `claude` from a shell that already has a wrapped session shows that session and asks before joining. `Y` attaches, on this directory's window when one exists. `N` ends that session, running turns included, and starts over with one window for the current directory.
 
@@ -78,7 +78,7 @@ On battery, the monitor freezes a Claude session that has been idle for 10 minut
 
 ### Operating the monitor
 
-Bash reads `monitor.sh` once, at start. After you edit it, stop the pid in `~/.claude/autoresume/monitor.pid` and run `claude` again (or end the session and start it again).
+The monitor reads its code and `config.sh` once, at start. After you edit either, stop the pid in `~/.claude/autoresume/monitor.pid` and run `claude` again (or end the session and start it again).
 
 ```bash
 tmux -L ccar ls                              # fallback session and windows
@@ -90,29 +90,4 @@ tmux -L ccar kill-session -t cc              # end the fallback session
 
 ## Test suites
 
-Unit-style, run by default:
-
-| script | covers |
-|---|---|
-| `tests/attach_plan_test.sh` | what `cc-attach` will reopen, and its guards |
-| `tests/busy_glyph_test.sh` | working-vs-idle colour and title checks; tmux stubbed |
-| `tests/busy_hook_test.sh` | hook files and `decide_busy` |
-| `tests/deep_idle_test.sh` | the quiet wait |
-| `tests/launch_join_test.sh` | which launches rejoin an open window |
-| `tests/rc_watchdog_test.sh` | remote-control screen reading |
-| `tests/status_rows_test.sh` | which status line each window lands on |
-| `tests/tui_test.sh` | the arrow-key pick-list |
-
-These need `tmux` and run only with `--e2e`:
-
-| script | covers |
-|---|---|
-| `tests/busy_format_test.sh` | glyph formats rendered on a throwaway tmux server |
-| `tests/reconstruct_test.sh` | the liveness filter for reopen |
-| `tests/attach_rebuild_e2e.sh` | `cc-attach` rebuilding a dead fallback session |
-| `tests/busy_glyph_e2e.sh` | a real `monitor.sh` driving the window list |
-| `tests/launch_join_e2e.sh` | `claude` from a plain shell when a session is already up |
-| `tests/launch_reconstruct_e2e.sh` | `claude` offering tabs after the server is gone |
-| `tests/rc_watchdog_e2e.sh` | the watchdog typing into a scratch pane |
-| `tests/status_rows_e2e.sh` | the status bar growing and shrinking with the window list |
-| `tests/forget_closed_e2e.sh` | tmux hooks dropping a closed pane's registry row |
+`tests/run.sh` runs the ones that need no tmux server; `--e2e` adds the rest, each on a throwaway socket. The comment at the top of each script in [`tests/`](../tests) says what it covers.

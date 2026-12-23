@@ -30,7 +30,7 @@ source "$config" 2>/dev/null
 socket_path="${TMUX%%,*}"
 pane_id="$TMUX_PANE"
 
-# Same key convention as register_pane() in bin/cc-run, so the monitor's
+# Same key convention as register_pane() in lib/ccar-lib.sh, so the monitor's
 # read_hook_busy() derives an identical key from the paneref.
 key="$(printf '%s:%s' "$socket_path" "$pane_id" | tr -c 'A-Za-z0-9._-' '_')"
 # Default here, not just in config.example.sh: an existing install.sh never

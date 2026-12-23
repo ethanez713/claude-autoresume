@@ -14,7 +14,7 @@ interrupted workflow in place — same conversation, same context, no relaunch.
 Work across **multiple projects at once**, and behave **exactly like native
 `claude`** for everything that isn't an interactive session launch.
 
-## 2. Architecture (as built)
+## 2. Architecture
 
 `claude` is aliased to `bin/cc-run`. **Inside tmux** it execs Claude in the current
 pane (no new server, no nesting); **outside tmux** it falls back to building the
@@ -48,12 +48,13 @@ Three design decisions carry the whole thing:
   `state.json`. The monitor gates detection on that number (account-global, can't
   be faked by on-screen text), and uses `resets_at` for *when* to resume. Pane
   text is only a fallback when `state.json` has no usage data.
-- **One monitor resumes every pane.** The limit is account-wide, so when it trips
-  the monitor resumes **every** registered claude pane — not just one. Panes are
+- **One monitor covers every pane.** The limit is account-wide, so one trip can
+  pause every registered claude pane. A pane whose session runs the mod resumes
+  itself (§4a); the monitor resumes the rest. Panes are
   keyed to their dir by a `@ccar_dir` tmux window option (also used by the
   fallback's window-per-dir reconnect).
 
-## 3. Components (as built)
+## 3. Components
 
 - **`~/.claude/statusline.py` patch** (`dump_rate_limits`, fail-soft, backup at
   `statusline.py.bak`). On every render writes `{resets_at, used_percentage,
@@ -64,12 +65,12 @@ Three design decisions carry the whole thing:
 - **`bin/cc-run`** (launcher / alias target):
   - **Native passthrough** — execs the real `claude` directly (no tmux) for
     headless `-p/--print`, subcommands (`mcp`, `doctor`, `update`, `auth`, …),
-    `--version/--help`, or non-TTY stdin. `exec claude` bypasses the alias via
+    background sessions, `--version/--help`, or a piped stdin or stdout. `exec claude` bypasses the alias via
     `execvp` (a script loads no alias anyway).
   - **In-tmux (`$TMUX` set)** — the common path: derive `socket_path`/`pane_id`
     from `$TMUX`/`$TMUX_PANE`, tag the window `@ccar_dir=$PWD`, register the pane,
     bind the cancel chord on **this** server, ensure the monitor is up, then
-    `exec claude [--session-id <uuid>] [args]` in the current pane. `exec` only
+    `exec claude [args]` in the current pane. `exec` only
     replaces cc-run (a child of your shell), so the pane stays and your prompt
     returns when claude exits. No new window, no attach, **no nesting**.
   - **Out-of-tmux fallback** — if the private session `cc` is already up, a plain
@@ -78,11 +79,12 @@ Three design decisions carry the whole thing:
     other option still gets its own window. With no server, it creates the
     session, opens one window for `$PWD` running `exec claude …`, registers
     that pane, then attaches overriding `TERM` to `$CCAR_OUTER_TERM`.
-    (`-c`/`--resume` don't pin `--session-id`, which claude forbids with them.)
-  - Both paths share `register_pane` (writes the registry file) and `start_monitor`
-    (pidfile-guarded).
+  - Both paths, and the reopen below, build the claude command, register the pane
+    and prepare the server through the same functions in `lib/ccar-lib.sh`.
 
-- **`bin/monitor.sh`** (single account-wide watcher) — see §4/§5.
+- **`bin/monitor.sh`** (single account-wide watcher) — see §4/§5. The loop is here;
+  each concern it calls on is a file in `lib/monitor/`. `bin/` holds what gets run,
+  `lib/` what gets sourced.
 
 - **`mod/`** — a Claude Code mod that every interactive `cc-run` launch loads
   with `--plugin-dir`. It resumes the session it runs in; see §4a.
@@ -96,12 +98,12 @@ Three design decisions carry the whole thing:
   drop a file as its pane closes; the monitor also prunes dead panes on every poll,
   wakes from deep idle when a watched server exits (closing a server's last window
   runs no hook), and exits once none remain (`CCAR_IDLE_EXIT_SECONDS` grace). A
-  server that cannot be listed keeps its files. Because it is pruned to the live set, when the server dies with the monitor (reboot,
-  `wsl --shutdown`, crash) the registry freezes at the tabs that were open — the
-  source for reopening them.
+  server that cannot be listed keeps its files. So when the servers and the monitor
+  die together (reboot, `wsl --shutdown`), the registry stays as it was: the tabs
+  that were open, which is the source for reopening them.
 
 - **`bin/cc-attach`** and reopen-after-a-lost-server — when the `ccar` server is
-  gone, `reconstruct_candidates` (in `ccar-lib.sh`) reads the registry for every
+  gone, `reconstruct_candidates` (in `lib/ccar-lib.sh`) reads the registry for every
   directory whose pane is no longer live anywhere, `tui_multiselect` offers them
   in an arrow-key pick-list, and `rebuild_session` reopens the chosen ones (one
   window each, `claude -c` where a transcript exists). A bare `claude` from a
@@ -110,8 +112,7 @@ Three design decisions carry the whole thing:
   one of the open tabs or the launch passed `-c`.
 
 - **`bin/cc-cancel`** — `touch`es `$CCAR_STATE_DIR/cancel`. Works two ways: run it
-  directly from any shell, or press the bound chord (**your prefix then `X`** —
-  backtick + X here), which `cc-run` binds on whichever server hosts the pane. The
+  directly from any shell, or press the bound chord (**your prefix then `X`**), which `cc-run` binds on whichever server hosts the pane. The
   monitor consumes the sentinel and exits; the next `claude` launch restarts it.
 
 - **`tmux.conf`** (loaded via `-f` only on the **fallback** `ccar` socket) —
@@ -127,7 +128,7 @@ Three design decisions carry the whole thing:
 ## 4. Detection: per-pane latch + evidence-gated resume
 
 Detection is a **per-pane latch**, not a point-in-time text match. The monitor
-separates the two questions that used to be conflated — *"did this pane hit the
+separates two questions — *"did this pane hit the
 limit?"* (answered eagerly, latched) and *"is it still paused right now?"*
 (answered at reset time, from evidence) — so a false positive and a false
 negative are guarded independently.
@@ -146,9 +147,7 @@ snap  := hash of the screen when the pane last looked paused (a snapshot
 ```
 
 **Usage signal validity.** The status line only writes `state.json` while a
-session renders it, so the file goes stale exactly when everything is paused
-(that staleness once kept re-triggering detection in a 5s busy-loop after the
-window had already reset). A reading is interpreted only inside its window:
+session renders it, so the file goes stale exactly when everything is paused. A reading is interpreted only inside its window:
 
 ```
 limited — used ≥ CCAR_LIMIT_PCT and its own resets_at is still in the future
@@ -171,16 +170,13 @@ from triggering key injection. `limited` latches every claude pane.
 Anything else means the pane changed since it paused (user typed, resumed by
 hand) — skip it rather than inject into work we can't see.
 
-Why this shape (all learned from live limits):
-- **The old post-wait confirmation was bottom-anchored to the last 15 non-blank
-  lines and a todo checklist pushed the pause message above it** — the monitor
-  skipped genuinely paused panes ("resumed by hand?") every 5s for hours. The
-  latch + full-screen/history matching fixes that class of miss; the frozen-
-  screen check replaces the brittle text re-find as the "still paused" test.
-- **Usage gate kills false positives** — but only while the reading is valid;
-  trusting a stale ≥95 re-triggered detection forever, and a fresh sub-limit
-  reading is the veto that lets dev sessions *about* this project display the
-  pause phrase safely.
+Why this shape:
+- **The pause message is not at the bottom of the screen.** A todo checklist can push
+  it well above the last lines, so detection reads the full screen and recent
+  history, and "still paused" is a frozen screen rather than a text match.
+- **Usage is trusted only while valid.** A stale reading over the limit would
+  re-trigger detection forever; a fresh one under it is the veto that lets a session
+  *about* this project display the pause phrase safely.
 - **The latch is the resume set.** A pane opened during the wait never latches
   (no evidence), so it is never injected; a latched pane that died is dropped.
   Latches live in memory only — a restarted monitor re-derives them from the
@@ -234,13 +230,13 @@ Priority:
    - already passed, first try (`backoff_idx==0`) → **resume now** (slept through
      the reset — window is open);
    - passed and already retried → **backoff** (don't busy-resume a stale ts).
-2. Else parse a clock time off the pane (timezone-aware if the message carries
+2. Else parse a clock time off the pane's pause message (timezone-aware if the message carries
    one, e.g. `(America/New_York)`) → next future epoch.
 3. Else **backoff**: `CCAR_BACKOFF_MINUTES` (2,4,8,16,30), hold at 30.
 
 **Sleep/wake.** Any target beyond `now + CCAR_MAX_WAIT_SECONDS` (6h, longer than a
-session window) is collapsed to an immediate resume, so a stale/rolled-over time
-can't strand a session ~24h. `wait_until` waits on the absolute epoch and re-reads
+session window) is tried at once, so a stale/rolled-over time can't strand a session
+~24h; if that fails, it backs off, since a weekly limit really is that far away. `wait_until` waits on the absolute epoch and re-reads
 the wall clock every ~10s, so a suspend that overshoots the target fires within
 ~10s of wake (and logs the clock jump). A full WSL teardown kills tmux+monitor and
 is out of scope for an in-tmux mechanism.
@@ -276,22 +272,18 @@ After the wait, each latched pane goes through the resume gate (§4), then
 re-check keeps the latch and escalates backoff for any pane whose screen still
 shows the pause message.
 
-**Why clear first (learned from a multi-pane resume).** The same `send_resume`
-went to four panes; three submitted `continue the above workflow`, but one
-submitted `/resume the above workflow` — Claude ran it as a slash command and it
-failed. The config text is slash-free, so the slash came from *that pane's input
-state*: residual content (a stale `/resume`) plus the leading chars of our send
-being dropped while the TUI was mid-render. `send_resume` now clears the input box
-before typing and strips any leading slash, so the submitted line is always the
-plain resume prompt regardless of what was sitting in the box.
+**Why clear first.** The box may hold a half-typed line, and the first characters of a
+send can be dropped while the TUI is mid-render. Either can turn the resume text into a
+slash command, so `send_resume` clears the box before typing and strips any leading
+slash.
 
 ## 6. Native compatibility
 
 The alias is transparent: non-interactive `claude` (print mode, subcommands,
-version/help, piped stdin) behaves exactly like the real CLI (§3 passthrough).
+version/help, piped stdin or stdout) behaves exactly like the real CLI (§3 passthrough).
 Multiple concurrent projects each get their own window; `--continue`/`--resume`
-are honored per-dir. Plain `claude` always starts a fresh conversation, like
-native.
+are honored per-dir. The one deliberate difference is a plain `claude` typed outside
+tmux while a wrapped session is up: it offers to attach to that session (§3).
 
 ## 7. Security / governance (non-negotiable)
 
@@ -299,7 +291,8 @@ native.
   egresses, to Anthropic. No telemetry, no third-party services.
 - **No third-party code/deps.** bash + system tmux + python **stdlib** only.
 - **send-keys safety:** only ever send the configured resume sequence, only to
-  panes whose `pane_current_command` is claude/node — never inject into a shell.
+  panes whose `pane_current_command` is in `CCAR_FOREGROUND_CMDS`, checked again right
+  before the resume — never inject into a shell.
 - **Fail-soft status-line patch:** wrapped in try/except; can never break or slow
   the global status bar; original backed up.
 - **File hygiene:** state dir `0700`, files `0600`; everything runtime is
@@ -376,7 +369,7 @@ writes that scope's cgroup v2 `cgroup.freeze`. Signals cannot do this, which is
 why the scope exists at all: tmux answers a stopped pane process with `SIGCONT`,
 and the kernel discards `SIGTSTP`/`SIGTTIN`/`SIGTTOU` sent to a pane's orphaned
 process group. The freezer is invisible to tmux and to the process. Only scopes
-under `ccar.slice` are ever written. No reachable user manager means no scope and
+under `ccar.slice` (`CCAR_FREEZE_SLICE`, which the tests override) are ever written. No reachable user manager means no scope and
 an unchanged launch; such a pane is simply never frozen.
 
 **Freeze** (`apply_freeze`, at the end of every scan) when all hold:

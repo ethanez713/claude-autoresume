@@ -41,7 +41,7 @@ socket_attached() { # $1 = socket path; cached for the length of one scan
   [ "${attached[$s]}" = yes ]
 }
 
-# Same key convention as register_pane() in bin/cc-run and bin/cc-busy-hook, so
+# Same key convention as register_pane() in lib/ccar-lib.sh and bin/cc-busy-hook, so
 # all three derive an identical key from one paneref/socket+pane pair. Cached
 # per paneref: the idle poll reads a hook file per pane per chunk, and a
 # printf|tr per read would be a fork on the path that is supposed to only

@@ -10,13 +10,14 @@ so a long task started at night is still moving in the morning.
 Only `claude` talks to Anthropic. The wrapper, the monitor and the status-line patch
 stay on the machine.
 
-<img src="docs/screenshots/monitor-log.png" width="85%" alt="Monitor log of one limit and one resume">
+One limit in the monitor's log. The laptop slept through the reset, so the resume went out on wake:
 
-**One limit, one resume**, from the monitor's own log. Panes latch from either signal: the
-account's usage in `state.json`, or the pause message on a pane's screen. At the reset the
-monitor leaves alone a pane whose screen changed since the pause, resumes the one still
-frozen, and checks that it took. The burn-window lines are the nudge sent to live sessions
-when unused quota is about to reset.
+```
+23:23:11 limit latched on 1 pane(s); waiting until 2026-01-15 00:30:30 (reset)
+01:37:37 wall clock jumped ~7088s during wait (machine likely slept) — reconciling clock and re-checking reset
+01:37:44 resume sent to 1 pane(s)
+01:38:00 resumed 1 pane(s)
+```
 
 ## How it works
 
@@ -38,7 +39,7 @@ Detection, the wait, native passthrough, and the remote-control watchdog are spe
 
 ## Install
 
-`tmux` and `python3` on `PATH`, then:
+Linux or WSL2, with bash 5, `tmux` 3.2 or later and `python3` on `PATH`:
 
 ```bash
 ./install.sh
@@ -76,7 +77,7 @@ tests/run.sh --e2e    # also the tests that drive a throwaway tmux server
 
 The mod has its own suite: `claude plugin test mod`.
 
-`tests/run.sh` exits non-zero if any script it runs fails. The default set is what CI runs. GitHub-hosted Ubuntu images ship shellcheck and do not ship tmux, so anything that starts a tmux server is behind `--e2e`.
+`tests/run.sh` exits non-zero if any script it runs fails. CI runs both forms.
 
 ## License
 

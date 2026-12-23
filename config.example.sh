@@ -9,14 +9,12 @@ CCAR_TMUX_SESSION="cc"                 # tmux session name the FALLBACK launcher
 # the cancel keybinding never touches your normal tmux. Inside tmux, cc-run runs
 # Claude in your current pane on your own server instead (no nesting). The config
 # sources your ~/.tmux.conf first (you keep your prefix/mouse/etc.) then fixes the
-# terminal caps that garble Claude's TUI. Attach manually: tmux -L ccar attach -t cc
+# terminal caps that garble Claude's TUI. Reattach with cc-attach.
 CCAR_TMUX_SOCKET="ccar"
 CCAR_TMUX_CONF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tmux.conf"
-# TERM used for the *outer* attach. Your ~/.bashrc forces TERM=screen-256color on
-# every shell, so tmux would render to Windows Terminal with the conservative
-# `screen` terminfo — the source of the garbled-scroll / stuck-column artifacts.
-# WT is xterm-compatible + truecolor, so we attach as xterm-256color. Set empty
-# to keep whatever TERM your shell exports.
+# TERM used for the *outer* attach. A shell that exports TERM=screen-256color makes
+# tmux draw to the terminal with the conservative `screen` terminfo, which garbles
+# scrolling. Set empty to keep whatever TERM your shell exports.
 CCAR_OUTER_TERM="xterm-256color"
 # Resource heartbeat: one JSON line per window with the monitor's CPU (its own
 # plus every child it reaped) and the shape it was running against — how many
@@ -114,7 +112,7 @@ CCAR_GROK_BUSY_TITLE_REGEX='^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]'
 CCAR_BUSY_STALE_SECONDS=20
 # What the window name renders as, per pane state. A Claude or Grok pane's
 # window name carries a leading ✳ as an anchor (your automatic-rename-format
-# puts it there — see the README), and we swap that ✳ for the glyph of the
+# puts it there — see docs/USAGE.md), and we swap that ✳ for the glyph of the
 # state the monitor publishes in @ccar_busy / @ccar_kind:
 #   1      a turn is running     -> @ccar_spin (claude) / @ccar_grok_spin (grok)
 #   bg     subagents, a grok job, or a background shell still running -> @ccar_bg_job (claude only; static)

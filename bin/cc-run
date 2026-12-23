@@ -4,7 +4,7 @@
 # Outside tmux: attaches to the private ccar server when it is already up.
 # A plain launch opens no window; the first launch builds one for $PWD.
 # Either way it ensures the account-wide monitor is up and binds the cancel key.
-# Non-interactive invocations (print mode, subcommands, --version, piped stdin)
+# Non-interactive invocations (print mode, subcommands, --version, a pipe)
 # pass straight through to the real claude.
 set -euo pipefail
 
