@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-autoresume monitor (PLAN.md §3c) — watches every registered claude pane
+# claude-autoresume monitor — watches every registered claude pane
 # (the registry CCAR_PANES_DIR, written by cc-run, spanning your own tmux server
 # and the ccar fallback) for the account-wide rate limit, waits until the window
 # resets (resets_at from state.json, else pane-text time, else backoff), then

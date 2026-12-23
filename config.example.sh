@@ -60,7 +60,7 @@ CCAR_FREEZE_WHEN=battery
 CCAR_FREEZE_IDLE_SECONDS=600
 
 # --- signal sources ----------------------------------------------------------
-# Authoritative reset time, written by the patched statusline.py (see PLAN.md §3a).
+# Authoritative reset time, written by the patched statusline.py.
 CCAR_STATE_JSON="$CCAR_STATE_DIR/state.json"
 CCAR_STATS_JSONL="$CCAR_STATE_DIR/stats.jsonl"
 

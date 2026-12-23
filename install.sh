@@ -10,7 +10,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 STATE_DIR="$CLAUDE_DIR/autoresume"
 STATUSLINE="$CLAUDE_DIR/statusline.py"
 BASHRC="${BASHRC:-$HOME/.bashrc}"
-ALIAS_LINE="alias claude=\"$here/bin/cc-run\""
+ALIAS_LINE="alias claude=$(printf '%q' "$(printf '%q' "$here/bin/cc-run")")"
 
 c_ok=$'\033[32m'; c_warn=$'\033[33m'; c_off=$'\033[0m'
 ok()   { printf '%s✓%s %s\n' "$c_ok" "$c_off" "$*"; }
@@ -20,26 +20,23 @@ info() { printf '  %s\n' "$*"; }
 echo "claude-autoresume installer"
 echo
 
-# 1. Preflight — report, never auto-install (PLAN §7: no silent installs).
+# 1. Preflight: report what is missing, never install it.
 if command -v tmux >/dev/null 2>&1; then ok "tmux present ($(tmux -V))"
 else warn "tmux NOT found — install it yourself (e.g. sudo apt install tmux) before running claude."; fi
 if command -v python3 >/dev/null 2>&1; then ok "python3 present ($(python3 -V 2>&1))"
 else warn "python3 NOT found — the monitor and the status-line signal need it."; fi
 
-# 2. Make the launcher/monitor/cancel scripts executable.
-chmod +x "$here"/bin/* && ok "bin/* marked executable"
-
-# 3. Local config (never clobber an existing one).
+# 2. Local config (never clobber an existing one).
 if [ -f "$here/config.sh" ]; then ok "config.sh already exists (left untouched)"
 else cp "$here/config.example.sh" "$here/config.sh"; ok "created config.sh from config.example.sh"; fi
 
-# 4. Runtime state dir, locked down (0700).
+# 3. Runtime state dir, locked down (0700).
 umask 077
 mkdir -p "$STATE_DIR/panes"
 chmod 700 "$STATE_DIR" "$STATE_DIR/panes"
 ok "state dir $STATE_DIR (0700)"
 
-# 5. Status-line signal patch. The monitor's authoritative trigger is the 5-hour
+# 4. Status-line signal patch. The monitor's authoritative trigger is the 5-hour
 #    used_percentage + resets_at, which the patched statusline.py writes to
 #    state.json on every render. The injector below is idempotent, keeps a .bak,
 #    and is fail-soft: the added code can never raise or slow the status bar.
@@ -51,7 +48,7 @@ patch_statusline() {
     info "parses the session JSON. Add one, then re-run ./install.sh."
     return 0
   fi
-  rc=0
+  local rc=0
   CCAR_STATUSLINE="$STATUSLINE" python3 - <<'PY' || rc=$?
 import os, re, sys
 
@@ -102,7 +99,7 @@ def dump_rate_limits(data):
             "used_percentage": five.get("used_percentage"),
             "captured_at": int(time.time()),
         }
-        tmp = path + ".tmp"
+        tmp = f"{path}.{os.getpid()}.tmp"  # sessions render concurrently
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump(payload, f)
@@ -133,7 +130,7 @@ PY
   if [ "$rc" -eq 2 ]; then
     warn "could not auto-patch $STATUSLINE (no 'data = json.load(sys.stdin)' anchor)."
     info "Add this call after you parse the session JSON, plus the dump_rate_limits"
-    info "function (see the copy in your installed statusline.py / PLAN.md §3):"
+    info "function (its source is in patch_statusline in $here/install.sh):"
     info "    dump_rate_limits(data)"
     info "It must be fail-soft (wrapped in try/except) so it can never break the bar."
   fi
@@ -141,22 +138,18 @@ PY
 }
 patch_statusline
 
-# 6. Hooks. bin/cc-busy-hook is the primary source for @ccar_busy — it writes a
-#    per-pane state file on the turn boundaries and on every subagent start/stop,
-#    which the monitor's colour scrape now only falls back to. Idempotent, keeps
-#    a .bak, fail-soft: it matches existing entries on the command string
-#    containing cc-busy-hook (so a moved repo path gets corrected in place, not
-#    duplicated) and leaves every other key and hook entry — the user's own
-#    SessionStart/PreToolUse/Notification hooks among them — byte-for-byte
-#    untouched.
+# 5. Hooks: bin/cc-busy-hook reports each pane's state to the monitor. Idempotent,
+#    keeps a .bak, fail-soft: an existing entry is recognised by cc-busy-hook in its
+#    command, so a moved checkout is corrected in place, and every other key and
+#    hook is left as it was.
 patch_hooks() {
-  rc=0
+  local rc=0
   CCAR_SETTINGS="$CLAUDE_DIR/settings.json" CCAR_HOOK_BIN="$here/bin/cc-busy-hook" \
     python3 - <<'PY' || rc=$?
-import json, os
+import json, os, shlex, shutil
 
-path = os.environ["CCAR_SETTINGS"]
-hook_bin = os.environ["CCAR_HOOK_BIN"]
+path = os.path.realpath(os.environ["CCAR_SETTINGS"])  # often a link into a dotfiles repo
+hook_bin = shlex.quote(os.environ["CCAR_HOOK_BIN"])
 # (event, matcher): PreToolUse is scoped to the two tools that open a dialog; the
 # user's own PreToolUse entries carry other matchers and are never touched.
 events = [("UserPromptSubmit", None), ("Stop", None), ("StopFailure", None),
@@ -173,13 +166,6 @@ if not os.path.exists(path):
 
 with open(path) as f:
     settings = json.load(f)
-
-bak = path + ".bak"
-if not os.path.exists(bak):
-    with open(path) as f:
-        src = f.read()
-    with open(bak, "w") as f:
-        f.write(src)
 
 hooks = settings.setdefault("hooks", {})
 changed = False
@@ -204,18 +190,20 @@ for event, matcher in events:
         entries.append(entry)
         changed = True
 
+if not changed:
+    print("\033[32m✓\033[0m busy-state hooks already installed in %s" % path)
+    raise SystemExit(0)
+
+bak = path + ".bak"
+if not os.path.exists(bak):
+    shutil.copy2(path, bak)
 tmp = path + ".tmp"
 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w") as f:
-    json.dump(settings, f, indent=2)
+    json.dump(settings, f, indent=2, ensure_ascii=False)
     f.write("\n")
 os.replace(tmp, path)
-os.chmod(path, 0o600)
-
-if changed:
-    print("\033[32m✓\033[0m installed the busy-state hooks in %s (backup at %s.bak)" % (path, path))
-else:
-    print("\033[32m✓\033[0m busy-state hooks already installed in %s" % path)
+print("\033[32m✓\033[0m installed the busy-state hooks in %s (backup at %s.bak)" % (path, path))
 PY
   if [ "$rc" -ne 0 ]; then
     warn "could not patch $CLAUDE_DIR/settings.json with the busy-state hooks."
@@ -226,14 +214,15 @@ PY
 }
 patch_hooks
 
-# 7. The `claude` alias (interactive shells). Append once, with a marker, unless
+# 6. The `claude` alias (interactive shells). Append once, with a marker, unless
 #    the user already aliases claude. Set CCAR_NO_ALIAS=1 to skip editing rc.
 if [ "${CCAR_NO_ALIAS:-0}" = "1" ]; then
   ok "skipped alias (CCAR_NO_ALIAS=1). Add manually: $ALIAS_LINE"
-elif command -v claude >/dev/null 2>&1 && alias claude >/dev/null 2>&1; then
-  ok "claude alias already defined (left untouched)"
 elif [ -f "$BASHRC" ] && grep -qF "bin/cc-run" "$BASHRC"; then
   ok "$BASHRC already aliases claude to cc-run (left untouched)"
+elif [ -f "$BASHRC" ] && grep -qE '^[[:space:]]*alias[[:space:]]+claude=' "$BASHRC"; then
+  warn "$BASHRC already has its own claude alias (left untouched). To use the wrapper, replace it with:"
+  info "$ALIAS_LINE"
 else
   {
     printf '\n# claude-autoresume: wrap interactive `claude` with auto-resume\n'
@@ -243,7 +232,7 @@ else
   info "open a new shell or run: source $BASHRC"
 fi
 
-# 8. Put the operator-facing commands on PATH. The alias covers cc-run; these two
+# 7. Put the operator-facing commands on PATH. The alias covers cc-run; these two
 #    are run by hand from a plain shell — cc-attach in particular is how you get
 #    back to the fallback session after a reboot, when nothing else is running.
 link_commands() {
