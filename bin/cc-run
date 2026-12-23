@@ -11,7 +11,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # shellcheck source=/dev/null
-source "$here/bin/ccar-lib.sh"
+source "$here/lib/ccar-lib.sh"
 
 # Straight to the real CLI, needing neither config nor tmux. exec searches PATH,
 # so the `claude` alias that points here is never involved.

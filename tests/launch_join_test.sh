@@ -5,7 +5,7 @@
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$repo/bin/ccar-lib.sh"
+source "$repo/lib/ccar-lib.sh"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -18,7 +18,7 @@ echo "is_passthrough"
 native() { local label="$1"; shift; [ "$(on_a_terminal "$@")" = native ] && ok "$label" || bad "$label"; }
 wrapped() { local label="$1"; shift; [ "$(on_a_terminal "$@")" = wrapped ] && ok "$label" || bad "$label"; }
 on_a_terminal() { # runs the check on a pty, as an interactive shell would
-  script -qec "bash -c 'source \"\$0\"; is_passthrough \"\$@\" && echo native || echo wrapped' $(printf '%q ' "$repo/bin/ccar-lib.sh" "$@")" /dev/null </dev/null | tr -d '\r\n'
+  script -qec "bash -c 'source \"\$0\"; is_passthrough \"\$@\" && echo native || echo wrapped' $(printf '%q ' "$repo/lib/ccar-lib.sh" "$@")" /dev/null </dev/null | tr -d '\r\n'
 }
 wrapped "a bare launch"
 wrapped "a prompt"                              "fix the bug"

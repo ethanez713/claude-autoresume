@@ -5,14 +5,14 @@
 # registered server — a closed pane's SIGHUP is only delivered once it thaws.
 # Either way it stamps .focus, which wakes a deep-idle monitor so a pane that
 # just went out of view can be frozen, while freezing applies. See
-# bin/ccar-freeze.sh.
+# lib/ccar-freeze.sh.
 # Usage: cc-thaw <socket path> [exits]
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "${CCAR_CONFIG:-$here/config.sh}"
 # shellcheck source=/dev/null
-source "$here/bin/ccar-freeze.sh"
+source "$here/lib/ccar-freeze.sh"
 
 socket="${1:-}"
 [ -n "$socket" ] || exit 0

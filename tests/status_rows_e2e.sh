@@ -47,7 +47,7 @@ is "given the extra windows closed, when packed, the bar returns to tmux's own s
 
 here="$repo"
 # shellcheck source=/dev/null
-source "$repo/bin/ccar-lib.sh"
+source "$repo/lib/ccar-lib.sh"
 status_becomes() { for _ in $(seq 50); do [ "$(tm show-options -qv -t t status)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
 install_server_hooks tm
 for i in $(seq 4 14); do tm new-window -d -t t -n "window-number-$i" 'sleep 300'; done

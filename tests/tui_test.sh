@@ -4,7 +4,7 @@
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$repo/bin/ccar-lib.sh"
+source "$repo/lib/ccar-lib.sh"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }

@@ -14,7 +14,7 @@ fi
 # shellcheck source=/dev/null
 source "$config"
 # shellcheck source=/dev/null
-source "$here/bin/ccar-lib.sh"
+source "$here/lib/ccar-lib.sh"
 
 # The non-interactive preview: one line per directory and whether it will
 # continue a conversation or start fresh. The interactive path shows the same

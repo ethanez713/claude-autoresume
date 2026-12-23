@@ -9,5 +9,5 @@ config="${CCAR_CONFIG:-$here/config.sh}"
 # shellcheck source=/dev/null
 source "$config"
 # shellcheck source=/dev/null
-source "$here/bin/ccar-lib.sh"
+source "$here/lib/ccar-lib.sh"
 forget_closed_panes "${1:?usage: cc-forget-closed <socket_path>}"

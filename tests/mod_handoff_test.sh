@@ -8,7 +8,7 @@ export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/monitor.sh"
 # shellcheck source=/dev/null
-source "$repo/bin/ccar-lib.sh"
+source "$repo/lib/ccar-lib.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

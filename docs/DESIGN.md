@@ -371,7 +371,7 @@ criterion is that you cannot tell: every path that needs a live session thaws it
 first.
 
 **Mechanism.** `cc-run` launches claude in its own systemd `--user` scope under
-`ccar.slice` (`freeze_launch_prefix` in `bin/ccar-freeze.sh`); the monitor
+`ccar.slice` (`freeze_launch_prefix` in `lib/ccar-freeze.sh`); the monitor
 writes that scope's cgroup v2 `cgroup.freeze`. Signals cannot do this, which is
 why the scope exists at all: tmux answers a stopped pane process with `SIGCONT`,
 and the kernel discards `SIGTSTP`/`SIGTTIN`/`SIGTTOU` sent to a pane's orphaned

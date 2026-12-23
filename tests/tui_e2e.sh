@@ -16,7 +16,7 @@ shown() { server capture-pane -p -t t | grep -q "$1"; }
 cursor() { server display-message -p -t t '#{cursor_flag}'; }
 
 cat >"$tmp/pick" <<STUB
-source '$repo/bin/ccar-lib.sh'
+source '$repo/lib/ccar-lib.sh'
 picked="\$(printf '%s\n' /one /two /three | tui_multiselect)"
 echo "\$? \$picked" | tr '\n' ' ' >"\$1"
 STUB

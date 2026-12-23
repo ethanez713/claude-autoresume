@@ -17,7 +17,7 @@ trap 'tmux -L "$sock" kill-server 2>/dev/null; rm -rf "$tmp"' EXIT
 
 export CCAR_PANES_DIR="$tmp/panes"; mkdir -p "$CCAR_PANES_DIR"
 # shellcheck source=/dev/null
-source "$repo/bin/ccar-lib.sh"
+source "$repo/lib/ccar-lib.sh"
 
 # Real live pane, in a directory we must NOT reopen (it is still open).
 live="$tmp/live"; mkdir -p "$live"

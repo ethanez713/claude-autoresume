@@ -23,7 +23,7 @@ export CCAR_CONFIG="$tmp/config.sh"
 source "$CCAR_CONFIG"
 here="$repo"
 # shellcheck source=/dev/null
-source "$repo/bin/ccar-lib.sh"
+source "$repo/lib/ccar-lib.sh"
 
 tm() { tmux -S "$sock" "$@"; }
 rows() { find "$tmp/panes" -type f | wc -l | tr -d ' '; }

@@ -114,7 +114,8 @@ reset() {
   rm -f "$lists" "$paints"
   CCAR_FREEZE_WHEN=battery; supply AC1 Mains 0
 }
-idle_epoch now
+idle_epoch now; clock=$now
+idle_epoch() { printf -v "$1" "%s" "$clock"; }   # one second for the whole run
 old=$(( now - 700 ))
 
 reset

@@ -13,7 +13,7 @@ is() { if [ "$2" = "$3" ]; then pass=$((pass+1)); printf '  ok   %s\n' "$1"
 
 checkout="$tmp/a checkout"
 mkdir -p "$checkout" "$tmp/bin"
-cp -r "$repo/bin" "$repo/mod" "$repo/install.sh" "$repo/config.example.sh" "$checkout/"
+cp -r "$repo/bin" "$repo/lib" "$repo/mod" "$repo/install.sh" "$repo/config.example.sh" "$checkout/"
 unset CLAUDE_DIR BASHRC CCAR_NO_ALIAS CCAR_STATE_JSON
 
 new_home() { export HOME="$tmp/$1"; mkdir -p "$HOME/.claude" "$HOME/.local/bin"; }
