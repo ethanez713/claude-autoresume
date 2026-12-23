@@ -29,17 +29,24 @@ monitor_alive() {  # $1 = pid
   esac
 }
 
-# Start the account-wide monitor if not already running.
+# Start the account-wide monitor if not already running. The lock spans the check
+# and the pidfile write: two launches at once would otherwise each start a
+# monitor, and each would type its own resume. A cancel left behind while no
+# monitor was running is dropped, or the new one would consume it and exit.
 start_monitor() {
-  local pidfile="$CCAR_STATE_DIR/monitor.pid" pid
-  pid="$(cat "$pidfile" 2>/dev/null)"
+  local pidfile="$CCAR_STATE_DIR/monitor.pid" pid="" lock
+  exec {lock}>"$CCAR_STATE_DIR/monitor.lock"
+  flock -w 5 "$lock" || true
+  if [ -f "$pidfile" ]; then read -r pid <"$pidfile" || true; fi
   if monitor_alive "$pid"; then
     echo "Monitor already running (pid $pid)."
   else
-    CCAR_CONFIG="${CCAR_CONFIG:-$here/config.sh}" nohup "$here/bin/monitor.sh" >/dev/null 2>&1 &
+    rm -f "$CCAR_STATE_DIR/cancel"
+    CCAR_CONFIG="${CCAR_CONFIG:-$here/config.sh}" nohup "$here/bin/monitor.sh" >/dev/null 2>&1 {lock}>&- &
     echo $! >"$pidfile"
     echo "Monitor started (pid $!). Log: $CCAR_LOG"
   fi
+  exec {lock}>&-
 }
 
 # Registry rows for panes on a socket whose server is gone. Their pane ids get

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Unit tests for the two decisions behind the launcher's join prompt: which
-# invocations a window that is already open can satisfy, and how a pane's
-# published state reads. Run: tests/launch_join_test.sh
+# Unit tests for the launcher's helpers: which invocations a window that is
+# already open can satisfy, how a pane's published state reads, and starting the
+# one monitor. Run: tests/launch_join_test.sh
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
@@ -49,6 +49,27 @@ monitor_alive "$other" && bad "a foreign live pid is not the monitor (pid recycl
 kill "$mine" "$other" 2>/dev/null; wait "$mine" "$other" 2>/dev/null
 monitor_alive "$mine" && bad "a dead pid is not the monitor" || ok "a dead pid is not the monitor"
 monitor_alive ""      && bad "an empty pidfile is not the monitor" || ok "an empty pidfile is not the monitor"
+
+echo
+echo "start_monitor"
+tree="$(mktemp -d)"
+trap 'pkill -f "^bash $tree/bin/monitor.sh"; rm -rf "$tree"' EXIT
+mkdir -p "$tree/bin" "$tree/state"
+printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' >"$tree/bin/monitor.sh"
+chmod +x "$tree/bin/monitor.sh"
+here="$tree"; CCAR_STATE_DIR="$tree/state"; CCAR_LOG=/dev/null; CCAR_CONFIG=/dev/null
+running() { pgrep -fc "^bash $tree/bin/monitor.sh"; }
+touch "$tree/state/cancel"
+( set -euo pipefail; start_monitor >/dev/null ); eq "the first launch ever, with no pidfile, survives set -e" "$?" "0"
+sleep 0.3
+eq "and starts a monitor" "$(running)" "1"
+[ -e "$tree/state/cancel" ] && bad "a stale cancel is dropped" || ok "a stale cancel is dropped"
+start_monitor >/dev/null
+eq "a second launch reuses it" "$(running)" "1"
+pkill -f "^bash $tree/bin/monitor.sh"; sleep 0.3
+for _ in 1 2 3 4 5 6; do ( start_monitor >/dev/null ) & done; wait
+sleep 0.3
+eq "six launches at once start one monitor" "$(running)" "1"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
