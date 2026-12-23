@@ -22,23 +22,19 @@ needs_tmux() {
   esac
 }
 
-fail=0
-ran=0
+suites=()
 for path in tests/*_test.sh tests/*_e2e.sh; do
-  [ -f "$path" ] || continue
-  base="${path#tests/}"
-  if needs_tmux "$base"; then
-    [ "$e2e" -eq 1 ] || continue
-  fi
-  ran=$((ran + 1))
-  printf '\n== %s\n' "$base"
-  bash "$path" || { fail=1; printf 'FAILED %s\n' "$base" >&2; }
+  if [ "$e2e" -eq 1 ] || ! needs_tmux "${path#tests/}"; then suites+=("$path"); fi
 done
 
-if [ "$ran" -eq 0 ]; then
-  echo "no tests ran" >&2
-  exit 1
-fi
-if [ "$fail" -ne 0 ]; then
-  exit 1
-fi
+# Each suite has its own directories and tmux socket, so they run side by side; a
+# suite's output is printed whole when it ends.
+run_suite() {
+  local out rc=0
+  out="$(bash "$1" 2>&1)" || rc=1
+  [ "$rc" -eq 0 ] || out+=$'\n'"FAILED ${1#tests/}"
+  printf '\n== %s\n%s\n' "${1#tests/}" "$out"
+  return "$rc"
+}
+export -f run_suite
+printf '%s\0' "${suites[@]}" | xargs -0 -P 4 -I{} bash -c 'run_suite "$1"' _ {}
