@@ -58,10 +58,11 @@ monitor_alive() {  # $1 = pid
 
 # Start the account-wide monitor if not already running. The lock spans the check
 # and the pidfile write: two launches at once would otherwise each start a
-# monitor, and each would type its own resume. A cancel left behind while no
+# monitor, and each would type its own resume. It is held until the new process has
+# exec'd, since before that it still looks like the launcher. A cancel left behind while no
 # monitor was running is dropped, or the new one would consume it and exit.
 start_monitor() {
-  local pidfile="$CCAR_STATE_DIR/monitor.pid" pid="" lock
+  local pidfile="$CCAR_STATE_DIR/monitor.pid" pid="" lock _
   exec {lock}>"$CCAR_STATE_DIR/monitor.lock"
   flock -w 5 "$lock" || true
   if [ -f "$pidfile" ]; then read -r pid <"$pidfile" || true; fi
@@ -69,9 +70,14 @@ start_monitor() {
     echo "Monitor already running (pid $pid)."
   else
     rm -f "$CCAR_STATE_DIR/cancel"
-    CCAR_CONFIG="${CCAR_CONFIG:-$here/config.sh}" nohup "$here/bin/monitor.sh" >/dev/null 2>&1 {lock}>&- &
-    echo $! >"$pidfile"
-    echo "Monitor started (pid $!). Log: $CCAR_LOG"
+    CCAR_CONFIG="${CCAR_CONFIG:-$here/config.sh}" nohup bash "$here/bin/monitor.sh" >/dev/null 2>&1 {lock}>&- &
+    pid=$!
+    echo "$pid" >"$pidfile"
+    for _ in {1..100}; do
+      [[ "$(tr '\0' ' ' 2>/dev/null </proc/"$pid"/cmdline)" = "bash $here/bin/monitor.sh "* ]] && break
+      sleep 0.02
+    done
+    echo "Monitor started (pid $pid). Log: $CCAR_LOG"
   fi
   exec {lock}>&-
 }

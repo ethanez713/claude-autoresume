@@ -86,9 +86,16 @@ eq "and starts a monitor" "$(running)" "1"
 start_monitor >/dev/null
 eq "a second launch reuses it" "$(running)" "1"
 pkill -f "^bash $tree/bin/monitor.sh"; sleep 0.3
-for _ in 1 2 3 4 5 6; do ( start_monitor >/dev/null ) & done; wait
-sleep 0.3
-eq "six launches at once start one monitor" "$(running)" "1"
+printf '#!/usr/bin/env bash\necho $$ >>"%s/started"\nexec -a "bash %s/bin/monitor.sh" sleep 60\n' "$tree" "$tree" >"$tree/bin/monitor.sh"
+extra=0
+for _ in {1..15}; do
+  : >"$tree/started"
+  for _ in {1..6}; do ( start_monitor >/dev/null ) & done; wait
+  for _ in {1..50}; do [ -s "$tree/started" ] && break; sleep 0.02; done
+  extra=$(( extra + $(wc -l <"$tree/started") - 1 ))
+  pkill -f "^bash $tree/bin/monitor.sh"
+done
+eq "six launches at once start one monitor, every time" "$extra" "0"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
