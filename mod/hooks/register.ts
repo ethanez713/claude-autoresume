@@ -1,15 +1,18 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, PromptOrigin, Register, Timer } from 'claude-code'
 
 import type { AutoresumeWait } from '../types'
 import {
   DEFAULT_SETTINGS,
   formatCountdown,
+  isWrapUpNote,
+  nativeNotice,
   paneKey,
   parseSettings,
   planWait,
   readSettingsScript,
   resumePrompt,
+  resumesWork,
 } from './plan'
 import type { Settings } from './plan'
 
@@ -30,6 +33,9 @@ const HOST_RESYNC_MS = 10 * 60_000
 // A tick that lands this late means the machine slept: the WSL guest clock
 // can come back behind the host's, so re-read the host clock at once.
 const SUSPEND_GAP_MS = 90_000
+// Claude Code's own auto-continue goes first when it is armed. After a long
+// sleep it wants an Enter instead, which is when this mod takes over.
+const NATIVE_LEAD_MS = 120_000
 
 let settings: Settings = DEFAULT_SETTINGS
 let claimPath: string | undefined
@@ -41,6 +47,13 @@ let clockOffsetMs = 0
 let lastHostSyncMs = -Infinity
 let lastTickMs: number | undefined
 let resuming = false
+let dueSinceMs: number | undefined
+let isNativeArmed = false
+let nextTurnOrigin: PromptOrigin | undefined
+let isTurnRunning = false
+let turnResumesWork = false
+let turnIsWrapUp = false
+let droppedSubmits = 0
 
 async function log($: Engine, text: string) {
   $.ui.log(`autoresume: ${text}`, { to: 'debug' })
@@ -69,7 +82,7 @@ async function locateClaim($: Engine) {
 // that is in its quiet wait so the glyph follows a state change.
 async function writeClaim($: Engine) {
   if (!claimPath) return
-  const state = (await read($, waitAtom)) ? 'parked' : 'watch'
+  const state = !isTurnRunning && (await read($, waitAtom)) ? 'parked' : 'watch'
   const sec = Math.floor((await $.clock.now()) / 1000)
   try {
     await $.fs.write(claimPath, `${state}\t${sec}\n`)
@@ -99,12 +112,14 @@ function stopTick($: Engine) {
   tick?.cancel()
   tick = undefined
   lastTickMs = undefined
+  dueSinceMs = undefined
   $.ui.status(undefined)
 }
 
 function armTick($: Engine) {
   tick?.cancel()
   lastTickMs = undefined
+  dueSinceMs = undefined
   tick = $.clock.every(TICK_MS, () => void onTick($))
   void onTick($)
 }
@@ -116,7 +131,11 @@ async function onTick($: Engine) {
   const slept = lastTickMs !== undefined && local - lastTickMs > SUSPEND_GAP_MS
   lastTickMs = local
   const now = await trueNow($, slept)
-  if (now >= wait.targetMs) return resume($)
+  if (now >= wait.targetMs) {
+    dueSinceMs ??= local
+    if (!isNativeArmed || local - dueSinceMs >= NATIVE_LEAD_MS) return resume($, wait)
+    return $.ui.status('⏳ resuming shortly')
+  }
   const verb = wait.mode === 'reset' ? 'resume' : 'retry'
   $.ui.status(`⏳ ${verb} in ${formatCountdown(wait.targetMs - now)}`)
 }
@@ -129,32 +148,50 @@ async function setWait($: Engine, wait: AutoresumeWait | null) {
 async function clearWait($: Engine, why: string) {
   if (!(await read($, waitAtom))) return
   stopTick($)
+  isNativeArmed = false
   await setWait($, null)
   await log($, `pending resume dropped: ${why}`)
 }
 
-async function latch($: Engine) {
-  const failures = await update($, failuresAtom, n => n + 1)
+async function latch($: Engine, isWrapUp: boolean) {
+  const failures = await update($, failuresAtom, n => (isWrapUp ? n : n + 1))
   const now = await trueNow($, true)
   const { rateLimits } = await $.session.usage()
-  const wait = planWait(rateLimits, now, failures, settings)
+  const wait = planWait(rateLimits, now, failures, settings, isWrapUp)
   await setWait($, wait)
+  const stop = isWrapUp ? 'turn wrapped up at the limit' : `limit stop #${failures}`
   const inMs = formatCountdown(wait.targetMs - now)
-  await log($, `limit stop #${failures}; ${wait.mode === 'reset' ? 'resume at the reset' : 'retry'} in ${inMs}`)
+  await log($, `${stop}; ${wait.mode === 'reset' ? 'resume at the reset' : 'retry'} in ${inMs}`)
   armTick($)
 }
 
-async function resume($: Engine) {
+async function resume($: Engine, wait: AutoresumeWait) {
   if (resuming) return
   resuming = true
   try {
     stopTick($)
+    isNativeArmed = false
     await setWait($, null)
     await log($, 'window open: submitting the resume prompt')
-    await $.prompt.submit({ text: resumePrompt(settings.resumeText) })
+    const text = resumePrompt(wait.isWrapUp ? settings.wrapUpText : settings.resumeText)
+    const sent = await $.prompt.submit({ text }).catch((err: unknown) => ({ drop: String(err) }))
+    if (sent.drop === undefined) droppedSubmits = 0
+    else await retryDroppedSubmit($, wait, sent.drop)
   } finally {
     resuming = false
   }
+}
+
+async function retryDroppedSubmit($: Engine, wait: AutoresumeWait, reason: string) {
+  const minutes = settings.backoffMinutes[droppedSubmits]
+  droppedSubmits += 1
+  if (minutes === undefined) {
+    droppedSubmits = 0
+    return log($, `resume prompt refused, giving up: ${reason}`)
+  }
+  await setWait($, { ...wait, targetMs: (await trueNow($, false)) + minutes * 60_000, mode: 'backoff' })
+  await log($, `resume prompt refused, retry in ${minutes}m: ${reason}`)
+  armTick($)
 }
 
 export const register: Register = on => {
@@ -174,19 +211,62 @@ export const register: Register = on => {
 
   on('classic.StopFailure', async ($, e, next) => {
     const result = await next(e)
-    if (e.error === 'rate_limit' && e.agent_id === undefined) await latch($)
+    if (e.error === 'rate_limit' && e.agent_id === undefined) {
+      isTurnRunning = false
+      await latch($, false)
+    }
     return result
   })
 
-  // Any main-loop turn means the session is moving again: the person resumed
-  // by hand, or this mod's own prompt started.
+  on('prompt.submit', ($, e, next) => {
+    if (e.turnId === undefined) nextTurnOrigin = e.origin
+    else if (resumesWork(e.origin)) turnResumesWork = true
+    return next(e)
+  })
+
+  // The wait outlives a turn nobody meant as a resume: a background task that
+  // finishes during the wait starts one, and the interrupted work is still owed.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await clearWait($, 'a turn started')
+    if (e.agentId !== undefined) return next(e)
+    isTurnRunning = true
+    turnIsWrapUp = false
+    turnResumesWork = nextTurnOrigin !== undefined && resumesWork(nextTurnOrigin)
+    nextTurnOrigin = undefined
+    if (turnResumesWork) await clearWait($, 'the work was picked back up')
+    else if (await read($, waitAtom)) {
+      stopTick($)
+      await writeClaim($)
+    }
+    return next(e)
+  })
+
+  on('session.append', async ($, e, next) => {
+    const { message } = e
+    if (e.agentId !== undefined || message.type === 'assistant') return next(e)
+    const text = message.content.map(block => (block.type === 'text' ? block.text : '')).join('')
+    if (message.type !== 'system') {
+      if (isWrapUpNote(text)) turnIsWrapUp = true
+      return next(e)
+    }
+    const notice = nativeNotice(text)
+    if (notice) isNativeArmed = notice === 'armed'
+    if (notice === 'cancelled') await clearWait($, 'automatic continue was cancelled')
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined && e.reason === 'answer') await update($, failuresAtom, () => 0)
+    if (e.agentId !== undefined) return next(e)
+    isTurnRunning = false
+    if (e.reason === 'aborted') await clearWait($, 'the turn was stopped by hand')
+    else if (e.reason === 'answer' && turnIsWrapUp) await latch($, true)
+    else if (e.reason === 'answer') {
+      await update($, failuresAtom, () => 0)
+      if (turnResumesWork) await clearWait($, 'the work was picked back up')
+    }
+    if (await read($, waitAtom)) {
+      await writeClaim($)
+      armTick($)
+    }
     return next(e)
   })
 

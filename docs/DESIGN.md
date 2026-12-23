@@ -189,11 +189,24 @@ Why this shape (all learned from live limits):
 ## 4a. Mod-owned panes
 
 Inside the session, the limit needs no inference. The mod (`mod/hooks/register.ts`)
-latches on the turn's own `StopFailure` with `error: rate_limit`, reads the reset from
-the session's rate-limit figures, and resumes with `$.prompt.submit`: a real prompt,
-not keystrokes, so §4's frozen-screen gate and §5's clear-the-box step don't apply.
-Any main-loop turn that starts before the reset (a hand resume) drops the wait, and so
-does `/autoresume-cancel`.
+reads the reset from the session's rate-limit figures and resumes with
+`$.prompt.submit`: a real prompt, not keystrokes, so §4's frozen-screen gate and §5's
+clear-the-box step don't apply.
+
+- **Latch.** Two endings owe a resume: `StopFailure` with `error: rate_limit`, and a turn
+  that ran on Claude Code's wrap-up allowance. The second ends as a normal answer, so its
+  only trace is the note the engine gives the model, seen through `session.append`. Its
+  work may be finished, so it gets `CCAR_RESUME_WRAPUP_TEXT` instead of a bare "continue".
+- **Drop.** Only what picks the work back up drops the wait: a person's prompt, Claude
+  Code's own auto-continue, a turn stopped by hand, `/autoresume-cancel`, or cancelling
+  the native wait. A turn started by a background task, a schedule or a peer session
+  pauses the wait and leaves it owed.
+- **Native auto-continue stays on, and goes first.** With `autoContinueAtUsageLimit` off,
+  Claude Code opens a blocking options menu instead. It does not cover wrap-up endings, a
+  reset over 24 h away, or a machine that slept through the reset (it asks for an Enter).
+  Once its notice says it is armed, the mod gives it two awake minutes past the reset, and
+  resumes at once if it asks for the Enter. Its notices are matched by wording; if that
+  drifts, the mod just stops waiting for it.
 
 - **Wait.** The latest `resetsAt` among windows at `CCAR_LIMIT_PCT` or above, plus
   `CCAR_RESET_MARGIN_SECONDS`, binds: a spent seven-day window outranks a five-hour

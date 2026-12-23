@@ -230,6 +230,9 @@ CCAR_RESUME_CLEAR="C-u"
 # is interpreted by Claude as a command (e.g. "/resume"), not a message. Any
 # leading slashes are stripped defensively before sending.
 CCAR_RESUME_TEXT="continue"
+# Sent instead of CCAR_RESUME_TEXT when the turn ended on Claude Code's wrap-up
+# allowance: the work may already be finished. Empty uses the mod's own wording.
+CCAR_RESUME_WRAPUP_TEXT=""
 CCAR_FOREGROUND_CMDS="node claude"     # pane_current_command must be one of these before we send keys
 
 # --- rate-limit choice prompt ------------------------------------------------

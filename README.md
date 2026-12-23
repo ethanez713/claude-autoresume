@@ -32,7 +32,7 @@ flowchart LR
 
 The patched status line writes `used_percentage` and `resets_at` to `state.json` on each render. Busy hooks record turns, subagents, and dialogs. The monitor latches a pane when that account signal says the limit has hit, or when the pause is on the pane's own screen, then waits until `resets_at`. At reset it sends the resume text only when the pane still looks paused: a frozen screen, unchanged since the pause.
 
-Each wrapped session also loads [`mod/`](mod), a Claude Code mod that resumes its own session. It hears the rate-limit stop and reads the reset time from inside Claude, then sends the resume text as a real prompt. While the mod holds a pane, the monitor keeps that pane's glyph and still answers the limit's choice dialog, but leaves the resume to the mod. Sessions without the mod get the monitor's screen-based path.
+Each wrapped session also loads [`mod/`](mod), a Claude Code mod that resumes its own session. It hears the rate-limit stop, or a turn that wrapped up on Claude Code's grace allowance, and reads the reset time from inside Claude, then sends the resume text as a real prompt. Claude Code's own auto-continue goes first where it applies; the mod covers the cases it leaves waiting, such as a laptop that slept through the reset. While the mod holds a pane, the monitor keeps that pane's glyph and still answers the limit's choice dialog, but leaves the resume to the mod. Sessions without the mod get the monitor's screen-based path.
 
 Detection, the wait, native passthrough, and the remote-control watchdog are specified in [docs/DESIGN.md](docs/DESIGN.md).
 
