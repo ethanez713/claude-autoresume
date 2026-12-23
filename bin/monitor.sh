@@ -972,7 +972,7 @@ state_cache_mtime="__unset__"
 state_used="" ; state_resets="" ; state_captured=""
 refresh_state_cache() { # updates state_used/state_resets/state_captured, re-parsing only when state.json changes
   local mtime
-  mtime="$(stat -c %Y "$CCAR_STATE_JSON" 2>/dev/null)" || mtime=""
+  mtime="$(stat -c %y "$CCAR_STATE_JSON" 2>/dev/null)" || mtime=""   # sub-second: two renders can share a second
   if [ -z "$mtime" ]; then
     [ "$state_cache_mtime" = "" ] && return          # already reflects "no file"
     state_cache_mtime="" ; state_used="" ; state_resets="" ; state_captured=""
@@ -999,7 +999,7 @@ usage_state() { # echoes limited | clear | unknown — reads the cache refreshed
   local used="$state_used" resets="$state_resets" captured="$state_captured" now
   [ -n "$used" ] || { echo unknown; return; }
   now=$(now_epoch)
-  if awk "BEGIN{exit !($used >= ${CCAR_LIMIT_PCT:-95})}" 2>/dev/null; then
+  if awk -v used="$used" -v limit="${CCAR_LIMIT_PCT:-95}" 'BEGIN{exit !(used+0 >= limit+0)}'; then
     if [ -n "$resets" ] && [ "$now" -lt "$resets" ]; then
       echo limited
     else
@@ -1259,7 +1259,13 @@ rc_check() { # called once per idle poll; must never disturb the resume path
   done
 }
 
-parse_screen_time() { # $1: pane text, $2: true-now epoch; prints next-future epoch or nothing
+# The newest pause message and the line it may wrap onto. The rest of the screen
+# is conversation, where any clock time could be mistaken for the reset.
+pause_message() { # $1 = screen text
+  printf '%s\n' "$1" | grep -E -i -A1 "$CCAR_DETECT_REGEX" | tail -n 2
+}
+
+parse_screen_time() { # $1: pause message, $2: true-now epoch; prints next-future epoch or nothing
   # Fallback only — used when the status line gave us no resets_at epoch. The
   # message is like "resets 4am (America/New_York)"; if a tz name is present we
   # interpret the clock time in THAT zone (so it's correct regardless of the
@@ -1274,7 +1280,7 @@ text = sys.argv[1]
 now_epoch = int(sys.argv[2])
 
 tz = None
-mtz = re.search(r'\(([A-Za-z]+/[A-Za-z_]+)\)', text)
+mtz = re.search(r'\(([A-Za-z]+(?:/[A-Za-z0-9_+-]+)*)\)', text)
 if mtz:
     try:
         from zoneinfo import ZoneInfo
@@ -1313,9 +1319,14 @@ backoff_target() { # $1 = now epoch; echoes target epoch using current $backoff_
 }
 
 compute_wait() { # $1 = a limited pane's screen text (fallback parse); echoes "<epoch> <mode>"
-  local screen="${1:-}" now resets target parsed max
+  local screen="${1:-}" now resets target parsed max capped
   now=$(now_epoch)
   max=$((now + CCAR_MAX_WAIT_SECONDS))
+  # An implausibly distant target means a stale or rolled-over time, so try now.
+  # Once a try has failed the target may be real (a weekly limit), so back off
+  # rather than typing the resume text every few seconds until then.
+  capped="$now capped"
+  [ "$backoff_idx" -gt 0 ] && capped="$(backoff_target "$now") backoff"
 
   # 1) Authoritative reset epoch from the status line (timezone-independent). When
   #    present we trust it over any on-screen text.
@@ -1323,9 +1334,7 @@ compute_wait() { # $1 = a limited pane's screen text (fallback parse); echoes "<
   if [ -n "$resets" ]; then
     target=$((resets + CCAR_RESET_MARGIN_SECONDS))
     if [ "$target" -gt "$now" ]; then
-      # Future reset. Clamp implausibly-distant values (stale/wrong bucket) so we
-      # never block for hours; a session reset is always <= ~5h out.
-      [ "$target" -gt "$max" ] && { echo "$now capped"; return; }
+      [ "$target" -gt "$max" ] && { echo "$capped"; return; }
       echo "$target reset"
     elif [ "$backoff_idx" -eq 0 ]; then
       # Reset time already passed — the classic "machine slept through 4am" case.
@@ -1340,13 +1349,13 @@ compute_wait() { # $1 = a limited pane's screen text (fallback parse); echoes "<
   fi
 
   # 2) No epoch available: parse a clock time off the pause screen.
-  parsed="$(parse_screen_time "$screen" "$now")"
+  parsed="$(parse_screen_time "$(pause_message "$screen")" "$now")"
   if [ -n "$parsed" ] && [ "$parsed" -gt "$now" ]; then
     target=$((parsed + CCAR_RESET_MARGIN_SECONDS))
     # A bare "4am" parsed after it already passed rolls to *tomorrow* (~24h away);
     # the cap turns that into an immediate resume so a slept-through reset with no
     # epoch doesn't strand the session for a day.
-    [ "$target" -gt "$max" ] && { echo "$now capped"; return; }
+    [ "$target" -gt "$max" ] && { echo "$capped"; return; }
     echo "$target parsed"
     return
   fi
