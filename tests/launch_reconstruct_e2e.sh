@@ -95,8 +95,14 @@ sleep 5
 eq "reopens one window per tab, launch dir last" "$(windows)" "$alpha $beta $gamma "
 eq "the tab with a conversation continues it"   "$(cat "$alpha/.argv" 2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod -c"
 eq "the tab without one starts fresh"           "$(cat "$beta/.argv"  2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod"
-has "the launch directory starts a fresh conversation, not its last one" \
-    "$(cat "$gamma/.argv" 2>/dev/null)" "--plugin-dir $repo/mod --session-id "
+eq "the launch directory starts a fresh conversation, not its last one" \
+   "$(cat "$gamma/.argv" 2>/dev/null)" "--plugin-dir $repo/mod"
+if [ -S "${XDG_RUNTIME_DIR:-}/systemd/private" ]; then
+  case "$(cat "/proc/$(tmux -L "$sock" display-message -p -t recon '#{pane_pid}')/cgroup")" in
+    *"/ccartest$$.slice/"*) ok "a reopened tab runs in its own freezable scope" ;;
+    *) bad "a reopened tab runs in its own freezable scope" ;;
+  esac
+fi
 eq "and it lands focused on the launch directory" \
    "$(tmux -L "$sock" display-message -p -t recon '#{@ccar_dir}')" "$gamma"
 

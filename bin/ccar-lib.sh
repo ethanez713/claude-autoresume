@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Shared helpers for the claude-autoresume commands. Sourced, never executed;
-# expects config.sh to already be sourced and $here to point at the repo root.
+# expects $here to point at the repo root and, for everything but
+# is_passthrough, config.sh to be sourced.
+
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/ccar-freeze.sh"   # freeze_launch_prefix
 
 # Whether an invocation must behave exactly like the native CLI instead of being
 # wrapped: only an interactive session launch belongs in tmux.
@@ -272,13 +276,27 @@ mod_plugin_dir() {
   printf '%s' "$here/mod"
 }
 
-# Shell-quoted `--plugin-dir <dir>`, or empty when the plugin is absent.
-# Callers splice it with ${mod_q:+ $mod_q} so a checkout without the plugin
-# keeps the command it typed before this existed.
-mod_plugin_quoted() {
-  local dir
-  dir="$(mod_plugin_dir)" || return 0
-  printf -- '--plugin-dir %q' "$dir"
+# The command an interactive launch runs: claude in its own freezable scope (when
+# freezing is on), with the mod loaded.
+claude_argv() { # $1 = array varname to fill, $2... = claude's own arguments
+  local -n _argv="$1"; shift
+  local -a _scope=()
+  local _mod
+  freeze_launch_prefix _scope
+  _argv=("${_scope[@]}" claude)
+  if _mod="$(mod_plugin_dir)"; then _argv+=(--plugin-dir "$_mod"); fi
+  _argv+=("$@")
+}
+
+# The same command as a line to type into a new window's shell. `exec`, so the
+# window closes with claude. That shell has the tmux server's environment, not
+# ours, so a scope launch carries the user-manager address it was checked against.
+claude_shell_line() { # $@ = claude's own arguments
+  local -a argv=()
+  claude_argv argv "$@"
+  [ "${argv[0]}" = claude ] || printf 'XDG_RUNTIME_DIR=%q ' "$XDG_RUNTIME_DIR"
+  printf 'exec'
+  printf ' %q' "${argv[@]}"
 }
 
 # Hooks on the target server: re-pack the status bar (bin/cc-status-rows) on
@@ -286,7 +304,7 @@ mod_plugin_quoted() {
 # registry row (bin/cc-forget-closed) as it closes. Indexes 47 and 48 rather than
 # a plain set-hook, which writes index 0 and would replace an operator's own hook
 # on the same event.
-install_server_hooks() { # $1 = tmux wrapper for the target server (tx, cx, tmux)
+install_server_hooks() { # $1 = tmux command for the target server (tx, tmux)
   local rows forget ev
   rows="$(printf '%q' "$here/bin/cc-status-rows") '#{socket_path}'"
   forget="$(printf '%q' "$here/bin/cc-forget-closed") '#{socket_path}'"
@@ -299,59 +317,74 @@ install_server_hooks() { # $1 = tmux wrapper for the target server (tx, cx, tmux
   "$1" run-shell -b "$rows"
 }
 
-# tmux on the ccar fallback socket.
-cx() { tmux -L "$CCAR_TMUX_SOCKET" "$@"; }
+# The cancel key, the hooks and the monitor: what any server hosting a watched
+# pane needs.
+watch_server() { # $1 = tmux command for the target server (tx, tmux)
+  "$1" bind-key "$CCAR_CANCEL_KEY" run-shell "$(printf '%q' "$here/bin/cc-cancel")"
+  install_server_hooks "$1"
+  start_monitor
+}
 
-# Build (or extend) the ccar fallback session with one window per directory, each
-# launching claude -c where a conversation exists there and a fresh claude
-# otherwise, then bind cancel, start the monitor, and focus $1's window (the
-# first window when $1 is empty or unmatched). $2 names a directory that always
-# starts a fresh conversation: the launch directory when it was not one of the
-# open tabs, so a bare `claude` there means what it means everywhere else rather
-# than continuing whatever conversation that directory last held. Shared by
-# cc-attach's rebuild and cc-run's post-crash reopen. Does NOT attach — the
-# caller does.
-rebuild_session() { # $1 = dir to focus; $2 = dir to start fresh, or ""; $3.. = dirs to open, in order
-  local focus="$1" fresh="$2"; shift 2
-  local dir name win first_win="" focus_win="" pane sock cmd mod_q
+# tmux on the ccar fallback socket.
+tx() { tmux -L "$CCAR_TMUX_SOCKET" "$@"; }
+
+# Everything under these directories is private: pane ids, paths, usage.
+prepare_state_dirs() {
   umask 077
   mkdir -p "$CCAR_STATE_DIR" "$CCAR_PANES_DIR"
   chmod 700 "$CCAR_STATE_DIR" "$CCAR_PANES_DIR"
+}
+
+# TERM is overridden for the outer attach only (see CCAR_OUTER_TERM). Never returns.
+attach_session() {
+  local -a attach_env=()
+  [ -n "${CCAR_OUTER_TERM:-}" ] && attach_env+=(TERM="$CCAR_OUTER_TERM")
+  exec env "${attach_env[@]}" tmux -L "$CCAR_TMUX_SOCKET" attach -t "$CCAR_TMUX_SESSION"
+}
+
+# Launch claude in a new window of the fallback session, creating the session if
+# it is not up, and register the pane. Prints the window id.
+open_claude_window() { # $1 = directory, $2... = claude's own arguments
+  local dir="$1" name win pane socket; shift
+  name="$(basename -- "$dir")"
+  if tx has-session -t "$CCAR_TMUX_SESSION" 2>/dev/null; then
+    win="$(tx new-window -P -F '#{window_id}' -t "$CCAR_TMUX_SESSION" -c "$dir" -n "$name")" || return 1
+  else
+    win="$(tmux -L "$CCAR_TMUX_SOCKET" -f "$CCAR_TMUX_CONF" new-session -d -P -F '#{window_id}' \
+             -s "$CCAR_TMUX_SESSION" -c "$dir" -n "$name")" || return 1
+  fi
+  tx set-option -w -t "$win" @ccar_dir "$dir"
+  # Creating a window with -n turns automatic-rename off for it, which would pin
+  # the name and hide the live status glyph. Put the operator's own setting back.
+  if [ "$(tx show-options -gv automatic-rename 2>/dev/null)" = on ]; then
+    tx set-option -w -t "$win" automatic-rename on
+  fi
+  pane="$(tx display-message -p -t "$win" '#{pane_id}')"
+  socket="$(tx display-message -p '#{socket_path}')"
+  tx send-keys -t "$pane" -l "$(claude_shell_line "$@")"
+  tx send-keys -t "$pane" Enter
+  register_pane "$socket" "$CCAR_TMUX_SESSION" "$pane" "$dir"
+  printf '%s' "$win"
+}
+
+# Reopen one window per directory, continuing its last conversation where one
+# exists, and focus $1's window (the first when $1 is empty or unmatched). $2
+# names a directory that always starts fresh: the launch directory when it was not
+# one of the open tabs, so a bare `claude` there means what it means everywhere
+# else. Does not attach.
+rebuild_session() { # $1 = dir to focus; $2 = dir to start fresh, or ""; $3.. = dirs to open, in order
+  local focus="$1" fresh="$2" dir win first_win="" focus_win=""; shift 2
+  local -a args
+  prepare_state_dirs
   forget_dead_panes
   for dir in "$@"; do
-    name="$(basename -- "$dir")"; [ -n "$name" ] || name="/"
-    if ! cx has-session -t "$CCAR_TMUX_SESSION" 2>/dev/null; then
-      tmux -L "$CCAR_TMUX_SOCKET" -f "$CCAR_TMUX_CONF" \
-        new-session -d -s "$CCAR_TMUX_SESSION" -c "$dir" -n "$name"
-      win="$(cx display-message -p -t "$CCAR_TMUX_SESSION" '#{window_id}')"
-    else
-      win="$(cx new-window -P -F '#{window_id}' -t "$CCAR_TMUX_SESSION" -c "$dir" -n "$name")"
-    fi
+    args=()
+    if [ "$dir" != "$fresh" ] && [ "$(transcript_count "$dir")" -gt 0 ]; then args=(-c); fi
+    win="$(open_claude_window "$dir" "${args[@]}")" || return 1
     [ -n "$first_win" ] || first_win="$win"
-    [ "$dir" = "$focus" ] && focus_win="$win"
-    cx set-option -w -t "$win" @ccar_dir "$dir"
-    # Creating a window with -n freezes automatic-rename for it, which would pin
-    # the static name and hide the live status glyph; restore the global setting.
-    if [ "$(cx show-options -gv automatic-rename 2>/dev/null)" = "on" ]; then
-      cx set-option -w -t "$win" automatic-rename on
-    fi
-    mod_q="$(mod_plugin_quoted)"
-    if [ "$dir" = "$fresh" ]; then
-      cmd="exec claude${mod_q:+ $mod_q} --session-id $(uuidgen)"
-    elif [ "$(transcript_count "$dir")" -gt 0 ]; then
-      cmd="exec claude${mod_q:+ $mod_q} -c"
-    else
-      cmd="exec claude${mod_q:+ $mod_q}"
-    fi
-    pane="$(cx display-message -p -t "$win" '#{pane_id}')"
-    sock="$(cx display-message -p '#{socket_path}')"
-    cx send-keys -t "$pane" -l "$cmd"
-    cx send-keys -t "$pane" Enter
-    register_pane "$sock" "$CCAR_TMUX_SESSION" "$pane" "$dir"
+    if [ "$dir" = "$focus" ]; then focus_win="$win"; fi
   done
   [ -n "$first_win" ] || return 1   # nothing built
-  cx bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
-  install_server_hooks cx
-  start_monitor
-  cx select-window -t "${focus_win:-$first_win}"
+  watch_server tx
+  tx select-window -t "${focus_win:-$first_win}"
 }

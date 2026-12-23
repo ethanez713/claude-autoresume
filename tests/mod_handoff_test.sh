@@ -204,26 +204,23 @@ scan_panes
 [ -z "${pane_mod[$dead]:-}" ] && ok "prune forgets Mod ownership" || bad "prune forgets Mod ownership"
 [ -z "${pane_busy[$dead]:-}" ] && ok "prune forgets the busy glyph" || bad "prune forgets the busy glyph"
 
-echo "plugin dir on the typed claude command"
+echo "the claude command a launch runs"
 saved_here="$here"
+CCAR_FREEZE_WHEN=never
 here="$tmp/no-mod"
-check "absent plugin quotes nothing" "" "$(mod_plugin_quoted)"
-mod_plugin_dir >/dev/null && bad "absent plugin has no directory" || ok "absent plugin has no directory"
-mod_q="$(mod_plugin_quoted)"
-check "continue command is unchanged" "exec claude -c" "exec claude${mod_q:+ $mod_q} -c"
-check "fresh command is unchanged" "exec claude --session-id abc" "exec claude${mod_q:+ $mod_q} --session-id abc"
-check "plain command is unchanged" "exec claude" "exec claude${mod_q:+ $mod_q}"
-
+check "without the mod, claude runs as typed" "exec claude -c" "$(claude_shell_line -c)"
 here="$tmp/tree with space"
 mkdir -p "$here/mod/.claude-plugin"
 printf '{}\n' >"$here/mod/.claude-plugin/plugin.json"
-mod_q="$(mod_plugin_quoted)"
-check "present plugin is a quoted --plugin-dir" "--plugin-dir $(printf '%q' "$here/mod")" "$mod_q"
-parse_cmd() { bash -c 'eval "set -- $1"; printf "%s\n" "$@"' bash "$1"; }
-got="$(parse_cmd "exec claude${mod_q:+ $mod_q} -c" | tr '\n' ' ')"
-check "a path with a space survives the pane shell" "exec claude --plugin-dir $here/mod -c " "$got"
-got="$(parse_cmd "exec claude${mod_q:+ $mod_q} --session-id abc" | tr '\n' ' ')"
-check "session-id stays after the plugin dir" "exec claude --plugin-dir $here/mod --session-id abc " "$got"
+argv=()
+claude_argv argv "fix the bug"
+check "the mod comes before the arguments" "claude|--plugin-dir|$here/mod|fix the bug|" "$(printf '%s|' "${argv[@]}")"
+parsed="$(bash -c 'eval "set -- $1"; printf "%s|" "$@"' bash "$(claude_shell_line "it's \$HOME" --resume)")"
+check "typed into a shell, every argument survives" "exec|claude|--plugin-dir|$here/mod|it's \$HOME|--resume|" "$parsed"
+freeze_launch_prefix() { local -n _pre="$1"; _pre=(systemd-run --scope --); }
+XDG_RUNTIME_DIR=/run/user/7
+check "a scope launch carries the user manager's address" "XDG_RUNTIME_DIR=/run/user/7 exec systemd-run --scope -- claude" \
+  "$(claude_shell_line | cut -d' ' -f1-6)"
 here="$saved_here"
 
 check "no tmux" "0" "$tmux_n"

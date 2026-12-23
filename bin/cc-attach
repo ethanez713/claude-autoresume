@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # claude-autoresume attach — reattach to the private `ccar` fallback session, or,
-# when its tmux server is gone (reboot, `wsl --shutdown`, a killed server),
-# reopen the Claude tabs that were open last session. `claude` itself now does
-# this on launch, so this stays as the explicit "just reattach/reopen" entry
-# point. The candidate directories, the pick-list, and the rebuild all live in
-# ccar-lib.sh, shared with cc-run.
+# when its tmux server is gone (a reboot, `wsl --shutdown`),
+# reopen the Claude tabs that were open last session. A bare `claude` from a plain
+# shell does the same; this is for when a new window is never wanted.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,16 +15,6 @@ fi
 source "$config"
 # shellcheck source=/dev/null
 source "$here/bin/ccar-lib.sh"
-
-tx() { tmux -L "$CCAR_TMUX_SOCKET" "$@"; }
-
-# Attach the way cc-run does: TERM is overridden for the OUTER attach so the TUI
-# renders with xterm caps instead of the shell's screen-256color (see config.sh).
-attach_session() {
-  local attach_env=()
-  [ -n "${CCAR_OUTER_TERM:-}" ] && attach_env+=(TERM="$CCAR_OUTER_TERM")
-  exec env "${attach_env[@]}" tmux -L "$CCAR_TMUX_SOCKET" attach -t "$CCAR_TMUX_SESSION"
-}
 
 # The non-interactive preview: one line per directory and whether it will
 # continue a conversation or start fresh. The interactive path shows the same
@@ -101,11 +89,11 @@ main() {
     echo "cc-attach: not a terminal — re-run with -y to reopen them without picking." >&2
     return 1
   else
-    mapfile -t chosen < <(printf '%s\n' "${cands[@]}" | tui_multiselect) \
+    local picked
+    picked="$(printf '%s\n' "${cands[@]}" | tui_multiselect)" \
       || { echo "Cancelled — nothing was started."; return 1; }
-    if [ "${#chosen[@]}" -eq 0 ]; then
-      echo "Nothing selected — nothing was started."; return 1
-    fi
+    [ -n "$picked" ] || { echo "Nothing selected — nothing was started."; return 1; }
+    mapfile -t chosen <<<"$picked"
   fi
 
   rebuild_session "" "" "${chosen[@]}"

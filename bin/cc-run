@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-autoresume launcher (PLAN.md §3b) — makes `claude` survive rate limits.
+# claude-autoresume launcher — makes `claude` survive rate limits.
 # Inside tmux: registers the current pane and execs claude in place (no nesting).
 # Outside tmux: attaches to the private ccar server when it is already up.
 # A plain launch opens no window; the first launch builds one for $PWD.
@@ -32,90 +32,23 @@ if ! command -v tmux >/dev/null 2>&1; then
   exit 1
 fi
 
-umask 077
-mkdir -p "$CCAR_STATE_DIR" "$CCAR_PANES_DIR"
-chmod 700 "$CCAR_STATE_DIR" "$CCAR_PANES_DIR"
+prepare_state_dirs
 
-# shellcheck source=/dev/null
-source "$here/bin/ccar-lib.sh"   # register_pane, start_monitor
-# shellcheck source=/dev/null
-source "$here/bin/ccar-freeze.sh"  # freeze_launch_prefix
-scope_pre=()
-freeze_launch_prefix scope_pre
-
-# ---- In-tmux: run Claude in THIS pane — no nested server, no new window ------
-# Already inside tmux: the whole point is NOT to spin up a separate server and
-# attach (that nests). Register the current pane for the monitor, bind cancel on
-# this server, then exec claude in place. `exec` replaces cc-run (a child of your
-# interactive shell), so when claude exits your shell prompt returns and the pane
-# stays open. execvp ignores the `claude` alias and a script loads none anyway —
-# so `claude` here is the real binary on PATH, no wrapper recursion.
+# Inside tmux: run claude in this very pane. `exec` replaces only this script, a
+# child of the pane's shell, so the prompt comes back when claude exits.
 if [ -n "${TMUX:-}" ]; then
-  socket_path="${TMUX%%,*}"
   pane_id="${TMUX_PANE:-$(tmux display-message -p '#{pane_id}')}"
-  session="$(tmux display-message -p '#{session_name}')"
-
-  tmux set-option -w @ccar_dir "$PWD"          # tag current window with its dir
-  register_pane "$socket_path" "$session" "$pane_id" "$PWD"
-
-  # Cancel: prefix + $CCAR_CANCEL_KEY on YOUR server, plus the cc-cancel CLI.
-  tmux bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
-  install_server_hooks tmux
-  start_monitor
+  tmux set-option -w @ccar_dir "$PWD"
+  register_pane "${TMUX%%,*}" "$(tmux display-message -p '#{session_name}')" "$pane_id" "$PWD"
+  watch_server tmux
   echo "claude-autoresume: watching this pane ($pane_id). Cancel: prefix+$CCAR_CANCEL_KEY or cc-cancel." >&2
-
-  reconnect=0
-  for arg in "$@"; do case "$arg" in -c|--continue|-r|--resume) reconnect=1 ;; esac; done
-  mod_args=()
-  if mod_dir="$(mod_plugin_dir)"; then
-    mod_args=(--plugin-dir "$mod_dir")
-  fi
-  if [ "$reconnect" -eq 1 ]; then
-    exec "${scope_pre[@]}" claude "${mod_args[@]}" "$@"                            # --continue/--resume: native semantics
-  else
-    exec "${scope_pre[@]}" claude "${mod_args[@]}" --session-id "$(uuidgen)" "$@"  # fresh conversation, like native
-  fi
+  argv=()
+  claude_argv argv "$@"
+  exec "${argv[@]}"
 fi
 
-# ---- Out of tmux: fall back to the private ccar server (build + attach) ------
-# All tmux commands go to the private CCAR socket so the wrapped session's
-# rendering config and cancel keybinding stay isolated from your normal tmux. The
-# conf (sourced via -f when the server first starts) fixes the terminal caps that
-# garble Claude's TUI.
-tx() { tmux -L "$CCAR_TMUX_SOCKET" "$@"; }
-
-# Reconnect flags: neither may pin a --session-id (claude forbids combining it
-# with continue/resume). Which invocations rejoin a window this directory already
-# has open is a separate question — see wants_rejoin.
-reconnect=0
-for arg in "$@"; do
-  case "$arg" in
-    -c|--continue|-r|--resume) reconnect=1 ;;
-  esac
-done
-
-# Inner claude command. Plain launches pin a fresh --session-id (new conversation
-# every time, like native); reconnects let claude pick. We `exec` so the window
-# auto-closes when claude exits (no stale windows piling up). exec bypasses the
-# `claude` alias via execvp(), so there's no recursion and no `command` needed.
-mod_q="$(mod_plugin_quoted)"
-# The window's shell takes the tmux server's environment, not ours, so the
-# scope launch carries the user-manager address it was checked against.
-exec_q="exec"
-if [ "${#scope_pre[@]}" -gt 0 ]; then
-  exec_q="XDG_RUNTIME_DIR=$(printf '%q' "$XDG_RUNTIME_DIR") exec$(printf ' %q' "${scope_pre[@]}")"
-fi
-if [ "$reconnect" -eq 1 ]; then
-  cmd="$exec_q claude${mod_q:+ $mod_q}"
-else
-  session_id="$(uuidgen)"
-  cmd="$exec_q claude${mod_q:+ $mod_q} --session-id $session_id"
-fi
-for arg in "$@"; do
-  cmd+=" $(printf '%q' "$arg")"
-done
-
-win_name="$(basename "$PWD")"; [ -n "$win_name" ] || win_name="/"
+# Outside tmux: the private ccar server, whose own config fixes the terminal caps
+# that garble Claude's TUI and keeps the cancel key off the operator's server.
 
 # Most-recent live window whose @ccar_dir matches $PWD (tab-separated so paths with
 # spaces parse cleanly). The window option is how we map a directory to its window.
@@ -127,24 +60,6 @@ dir_window() {
     [ "$wdir" = "$PWD" ] && last="$wid"
   done < <(tx list-windows -t "$CCAR_TMUX_SESSION" -F "$fmt" 2>/dev/null)
   printf '%s' "$last"
-}
-
-run_in_window() {  # $1 = window id: tag it with this dir and launch claude in it
-  tx set-option -w -t "$1" @ccar_dir "$PWD"
-  # Creating the window with `-n "$win_name"` freezes tmux's automatic-rename for
-  # it, which would pin the tab name and hide Claude's live status (the emoji it
-  # publishes via the pane title). Restore the user's global automatic-rename
-  # preference so a custom automatic-rename-format keeps tracking the running
-  # Claude. If they keep it off globally, the static -n name is what they want.
-  if [ "$(tx show-options -gv automatic-rename 2>/dev/null)" = "on" ]; then
-    tx set-option -w -t "$1" automatic-rename on
-  fi
-  local wpane sock
-  wpane="$(tx display-message -p -t "$1" '#{pane_id}')"
-  sock="$(tx display-message -p '#{socket_path}')"
-  tx send-keys -t "$wpane" -l "$cmd"
-  tx send-keys -t "$wpane" Enter
-  register_pane "$sock" "$CCAR_TMUX_SESSION" "$wpane" "$PWD"  # monitor watches it too
 }
 
 # One row per window of the live session: its index, its directory, and what the
@@ -214,86 +129,43 @@ if tx has-session -t "$CCAR_TMUX_SESSION" 2>/dev/null; then
   fi
 fi
 
-# Server was gone at launch and this is a "take me back" invocation (bare claude
-# or -c/--continue; a prompt or a specific flag is a request for THIS directory,
-# not a restore): offer to reopen the Claude tabs that were open last session,
-# from any tmux server (see ccar-lib). Only when there is something beyond $PWD to
-# bring back, so a plain launch in a fresh directory is untouched. The picker's
-# reopened tabs each resume their last conversation where one exists; $PWD is
-# always reopened and focused, and continues its conversation only when it was
-# one of those tabs or the launch asked for -c — otherwise it opens fresh, as a
-# bare `claude` does anywhere else. Cancelling falls through to a normal single window.
+# With no server up, a plain launch offers to reopen the tabs of the last session,
+# whichever tmux server they were on, if there is more to bring back than $PWD.
+# $PWD always reopens and gets the focus, and opens fresh unless it was one of
+# them or the launch asked for -c. Cancelling falls through to a single window.
 if [ "$had_session" -eq 0 ] && wants_rejoin "$@"; then
-  recon_dirs=()
-  mapfile -t recon_dirs < <(reconstruct_candidates)
-  recon_other=0
-  for d in "${recon_dirs[@]}"; do [ "$d" != "$PWD" ] && recon_other=1; done
-  if [ "$recon_other" -eq 1 ]; then
-    have_pwd=0
-    for d in "${recon_dirs[@]}"; do [ "$d" = "$PWD" ] && have_pwd=1; done
-    recon_fresh=""
-    if [ "$have_pwd" -eq 0 ]; then
-      recon_dirs+=("$PWD")
-      [ "$reconnect" -eq 1 ] || recon_fresh="$PWD"
+  mapfile -t tabs < <(reconstruct_candidates)
+  pwd_was_open=0 others=0
+  for d in "${tabs[@]}"; do
+    if [ "$d" = "$PWD" ]; then pwd_was_open=1; else others=1; fi
+  done
+  if [ "$others" -eq 1 ]; then
+    fresh=""
+    if [ "$pwd_was_open" -eq 0 ]; then
+      tabs+=("$PWD")
+      [ "$#" -gt 0 ] || fresh="$PWD"
     fi
     echo "No wrapped session running — reopening the Claude tabs from your last session." >&2
     echo "(Scrollback and any unsent input are not recoverable.)" >&2
-    if recon_sel="$(printf '%s\n' "${recon_dirs[@]}" | tui_multiselect)"; then
-      recon_chosen=()
-      while IFS= read -r d; do [ -n "$d" ] && recon_chosen+=("$d"); done <<<"$recon_sel"
-      have_pwd=0
-      for d in "${recon_chosen[@]}"; do [ "$d" = "$PWD" ] && have_pwd=1; done
-      [ "$have_pwd" -eq 1 ] || recon_chosen+=("$PWD")
-      rebuild_session "$PWD" "$recon_fresh" "${recon_chosen[@]}"
-      attach_env=()
-      [ -n "${CCAR_OUTER_TERM:-}" ] && attach_env+=(TERM="$CCAR_OUTER_TERM")
-      exec env "${attach_env[@]}" tmux -L "$CCAR_TMUX_SOCKET" attach -t "$CCAR_TMUX_SESSION"
+    if picked="$(printf '%s\n' "${tabs[@]}" | tui_multiselect)"; then
+      chosen=()
+      [ -z "$picked" ] || mapfile -t chosen <<<"$picked"
+      grep -qxF -- "$PWD" <<<"$picked" || chosen+=("$PWD")
+      rebuild_session "$PWD" "$fresh" "${chosen[@]}"
+      attach_session
     fi
   fi
 fi
 
-# Ensure the single account-wide session exists (its first window becomes ours).
-created=0
-if ! tx has-session -t "$CCAR_TMUX_SESSION" 2>/dev/null; then
-  tmux -L "$CCAR_TMUX_SOCKET" -f "$CCAR_TMUX_CONF" \
-    new-session -d -s "$CCAR_TMUX_SESSION" -c "$PWD" -n "$win_name"
-  created=1
-fi
-
-if [ -n "$rejoin_win" ] && [ "$created" -eq 0 ]; then
-  win="$rejoin_win"
-  tx select-window -t "$win"
-  echo "Reconnecting to the live wrapped session for $PWD (window $win)."
-elif [ "$created" -eq 0 ] && wants_rejoin "$@"; then
-  # A plain reconnect only attaches. A new tab is opened from inside the session.
+if [ -n "$rejoin_win" ]; then
+  tx select-window -t "$rejoin_win"
+  echo "Reconnecting to the live wrapped session for $PWD (window $rejoin_win)."
+elif [ "$had_session" -eq 1 ] && [ "$join" = attach ] && wants_rejoin "$@"; then
   echo "Attaching to the live wrapped session."
 else
-  # New window for this dir (or reuse the session's first window if we just made it).
-  if [ "$created" -eq 1 ]; then
-    win="$(tx display-message -p -t "$CCAR_TMUX_SESSION" '#{window_id}')"
-  else
-    win="$(tx new-window -P -F '#{window_id}' -t "$CCAR_TMUX_SESSION" -c "$PWD" -n "$win_name")"
-  fi
-  run_in_window "$win"
+  win="$(open_claude_window "$PWD" "$@")"
   tx select-window -t "$win"
-  if [ "$reconnect" -eq 1 ]; then
-    echo "Opened a window for $PWD resuming a previous conversation (window $win)."
-  else
-    echo "Opened a window for $PWD (session-id $session_id, window $win)."
-  fi
+  echo "Opened a window for $PWD (window $win)."
 fi
-
-# Cancel chord: your tmux prefix, then $CCAR_CANCEL_KEY. Prefix table, so it
-# never collides with claude's own input.
-tx bind-key "$CCAR_CANCEL_KEY" run-shell "$here/bin/cc-cancel"
-install_server_hooks tx
-
-start_monitor
-
-# Attach. We only get here when launched OUTSIDE tmux (the in-tmux branch above
-# execs and never returns), so this is always a plain, non-nested attach. Override
-# the outer TERM (see CCAR_OUTER_TERM) so tmux renders to the real terminal's
-# capabilities, not the `screen` terminfo your bashrc forces.
-attach_env=()
-[ -n "${CCAR_OUTER_TERM:-}" ] && attach_env+=(TERM="$CCAR_OUTER_TERM")
-exec env "${attach_env[@]}" tmux -L "$CCAR_TMUX_SOCKET" attach -t "$CCAR_TMUX_SESSION"
+watch_server tx
+attach_session
