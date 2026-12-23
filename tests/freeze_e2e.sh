@@ -9,6 +9,7 @@ export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/monitor.sh"
 CCAR_FREEZE_WHEN=always
+export CCAR_FREEZE_SLICE="ccartest$$"
 scope_pre=()
 freeze_launch_prefix scope_pre
 if [ "${#scope_pre[@]}" -eq 0 ]; then
@@ -30,6 +31,7 @@ cleanup() {
   thaw_all_frozen cleanup
   [ -n "$client" ] && kill "$client" 2>/dev/null
   tmux -S "$sock" kill-server 2>/dev/null
+  systemctl --user stop "ccartest$$.slice" 2>/dev/null
   rm -rf "$tmp"
 }
 trap cleanup EXIT

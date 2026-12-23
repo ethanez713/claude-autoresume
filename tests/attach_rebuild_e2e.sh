@@ -18,6 +18,7 @@ cleanup() {
   local pidfile="$tmp/state/monitor.pid"
   [ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null
   tmux -L "$sock" kill-server 2>/dev/null
+  systemctl --user stop "ccartest$$.slice" 2>/dev/null
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -55,6 +56,7 @@ CCAR_STATE_JSON="$tmp/state/state.json"
 CCAR_STATS_JSONL="$tmp/state/stats.jsonl"
 CCAR_LOG="$tmp/state/monitor.log"
 CCAR_OUTER_TERM=""
+CCAR_FREEZE_SLICE="ccartest$$"
 EOF
 export CCAR_CONFIG="$tmp/config.sh"
 

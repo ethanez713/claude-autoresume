@@ -25,6 +25,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 cleanup() {
   [ -f "$tmp/state/monitor.pid" ] && kill "$(cat "$tmp/state/monitor.pid")" 2>/dev/null
   tmux -L "$sock" kill-server 2>/dev/null
+  systemctl --user stop "ccartest$$.slice" 2>/dev/null
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -49,6 +50,7 @@ CCAR_STATS_JSONL="$tmp/state/stats.jsonl"
 CCAR_LOG="$tmp/state/monitor.log"
 CCAR_POLL_SECONDS=1
 CCAR_OUTER_TERM=""
+CCAR_FREEZE_SLICE="ccartest$$"
 EOF
 export CCAR_CONFIG="$tmp/config.sh"
 socket_path=""   # the real path tmux gives the -L socket; set once the server is up

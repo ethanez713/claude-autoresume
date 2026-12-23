@@ -6,7 +6,9 @@
 #
 # The freezer, not SIGSTOP: tmux answers a stopped pane process with SIGCONT,
 # and the kernel discards SIGTSTP/SIGTTIN/SIGTTOU sent to a pane's orphaned
-# process group. Only scopes under ccar.slice are ever written to.
+# process group. Only scopes under ccar.slice are ever written to. A monitor
+# thaws every frozen scope there that it has no pane for, so a second one that
+# must not touch the first one's sessions (a test) sets CCAR_FREEZE_SLICE.
 #
 # Sourced by bin/monitor.sh, bin/cc-thaw and bin/cc-run. Everything except
 # freeze_launch_prefix and scopes_on_socket is fork-free, so the monitor's
@@ -47,7 +49,7 @@ scope_of_pid() { # $1 = pid, $2 = varname for the scope's cgroup dir ("" when no
       _path="${_line#0::}"
       [ "$_path" != "$_line" ] || continue
       case "$_path" in
-        */ccar.slice/*.scope)
+        */"${CCAR_FREEZE_SLICE:-ccar}".slice/*.scope)
           printf -v "$2" '%s%s' "${CCAR_CGROUP_ROOT:-/sys/fs/cgroup}" "$_path"
           return 0 ;;
       esac
@@ -72,7 +74,7 @@ frozen_scopes() { # $1 = array varname: every frozen scope under ccar.slice
   local -n _out="$1"
   _out=()
   local _d
-  for _d in "${CCAR_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$UID.slice/user@$UID.service/ccar.slice"/*.scope; do
+  for _d in "${CCAR_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$UID.slice/user@$UID.service/${CCAR_FREEZE_SLICE:-ccar}.slice"/*.scope; do
     scope_frozen "$_d" && _out+=("$_d")
   done
   return 0
@@ -103,5 +105,5 @@ freeze_launch_prefix() { # $1 = array varname
   case "${CCAR_FREEZE_WHEN:-never}" in battery|always) ;; *) return 0 ;; esac
   command -v systemd-run >/dev/null 2>&1 || return 0
   [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/systemd/private" ] || return 0
-  _pre=(systemd-run --user --scope --quiet --collect --slice=ccar -- env -u INVOCATION_ID)
+  _pre=(systemd-run --user --scope --quiet --collect --slice="${CCAR_FREEZE_SLICE:-ccar}" -- env -u INVOCATION_ID)
 }
