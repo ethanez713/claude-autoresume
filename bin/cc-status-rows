@@ -49,19 +49,35 @@ row_format() { # $1 = base format, $2 = line index
   printf '%s' "$f"
 }
 
-# How many cells status-right takes, at most its length cap. A #() job prints
-# "<'cmd' not ready>" when expanded outside a client's status redraw, so each
-# job is run here and its output spliced in before tmux expands the rest.
+# status-right with each #() job replaced by the first line it prints, since tmux
+# expands a job outside a client's status redraw to "<'cmd' not ready>". One pass,
+# left to right, like tmux's own: a job's output is never searched for another
+# job, or a title or branch name containing #(...) would run as a command.
+expand_jobs() { # $1 = raw format text
+  local rest="$1" done="" cmd out ch depth i
+  while [[ "$rest" == *'#('* ]]; do
+    done+="${rest%%'#('*}"; rest="${rest#*'#('}"
+    if [[ "$done" =~ (^|[^#])(##)*#$ ]]; then done+='#('; continue; fi   # ##( is a literal
+    depth=1
+    for ((i = 0; i < ${#rest}; i++)); do
+      ch="${rest:i:1}"
+      [ "$ch" = '(' ] && depth=$((depth + 1))
+      [ "$ch" = ')' ] && depth=$((depth - 1))
+      [ "$depth" -eq 0 ] && break
+    done
+    cmd="${rest:0:i}"; rest="${rest:i+1}"
+    out="$(timeout 2 sh -c "$cmd" 2>/dev/null | head -1)"
+    done+="${out//#/##}"
+  done
+  printf '%s%s' "$done" "$rest"
+}
+
+# How many cells status-right takes, at most its length cap.
 status_right_width() { # $1 = session
-  local raw out cmd w cap
+  local raw w cap
   raw="$(tm display-message -p -t "$1" '#{status-right}')"
   cap="$(tm display-message -p -t "$1" '#{status-right-length}')"
-  while [[ "$raw" =~ \#\(([^\)]*)\) ]]; do
-    cmd="${BASH_REMATCH[1]}"
-    out="$(timeout 2 sh -c "$cmd" 2>/dev/null | head -1)"
-    raw="${raw/"#($cmd)"/"${out//#/##}"}"
-  done
-  w=$(( $(display_width "$(tm display-message -p -t "$1" "$raw")") + RIGHT_SLACK ))
+  w=$(( $(display_width "$(tm display-message -p -t "$1" "$(expand_jobs "$raw")")") + RIGHT_SLACK ))
   [ "$w" -gt "$cap" ] && w="$cap"
   printf '%s' "$w"
 }
@@ -102,7 +118,7 @@ main() {
   sock="${1:?usage: cc-status-rows <socket_path>}"
   # Hooks fire in bursts (a rebuild opens several windows at once). Serialise
   # the runs so the last one to finish is the one that read the final state.
-  exec 9>>"${TMPDIR:-/tmp}/ccar-status-rows.$(id -u).lock"
+  exec 9>>"${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/ccar-status-rows.$(id -u).lock"
   flock -w 5 9 || return 0
   # Several clients on one session each draw the bar at their own width; pack
   # for the narrowest so nothing is cut off on any of them.
