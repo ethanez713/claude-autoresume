@@ -10,8 +10,7 @@ tmp="$(mktemp -d)"
 sock="$tmp/fmt.sock"
 trap 'tmux -S "$sock" kill-server 2>/dev/null; rm -rf "$tmp"' EXIT
 
-[ -f "$repo/config.sh" ] && export CCAR_CONFIG="$repo/config.sh" \
-                         || export CCAR_CONFIG="$repo/config.example.sh"
+export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/monitor.sh"
 

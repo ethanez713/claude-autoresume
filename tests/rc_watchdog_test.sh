@@ -3,11 +3,10 @@
 # Pure functions only — no tmux, no key injection. Run: tests/rc_watchdog_test.sh
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -f "$repo/config.sh" ] && export CCAR_CONFIG="$repo/config.sh" \
-                         || export CCAR_CONFIG="$repo/config.example.sh"
+export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/monitor.sh"
-CCAR_LOG=/dev/null   # config.sh sets it at source time; re-point after sourcing
+CCAR_LOG=/dev/null   # the config sets it at source time; re-point after sourcing
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }

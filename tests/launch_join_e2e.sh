@@ -39,7 +39,7 @@ chmod +x "$tmp/bin/claude"
 export PATH="$tmp/bin:$PATH"
 
 cat > "$tmp/config.sh" <<EOF
-source "$repo/config.sh"
+source "$repo/config.example.sh"
 CCAR_TMUX_SOCKET="$sock"
 CCAR_TMUX_SESSION="join"
 CCAR_STATE_DIR="$tmp/state"

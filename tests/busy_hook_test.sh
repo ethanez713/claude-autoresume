@@ -6,11 +6,10 @@
 # decide_busy run directly against CCAR_BUSY_DIR. Run: tests/busy_hook_test.sh
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -f "$repo/config.sh" ] && export CCAR_CONFIG="$repo/config.sh" \
-                         || export CCAR_CONFIG="$repo/config.example.sh"
+export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/monitor.sh"
-CCAR_LOG=/dev/null   # config.sh sets it at source time; re-point after sourcing
+CCAR_LOG=/dev/null   # the config sets it at source time; re-point after sourcing
 
 busy_dir="$(mktemp -d)"
 CCAR_BUSY_DIR="$busy_dir"

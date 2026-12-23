@@ -5,8 +5,7 @@
 # Run: tests/freeze_e2e.sh
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -f "$repo/config.sh" ] && export CCAR_CONFIG="$repo/config.sh" \
-                         || export CCAR_CONFIG="$repo/config.example.sh"
+export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/monitor.sh"
 CCAR_FREEZE_WHEN=always

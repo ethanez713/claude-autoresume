@@ -4,8 +4,7 @@
 # reconstruct_test.sh and tui_test.sh. Run: tests/attach_plan_test.sh
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -f "$repo/config.sh" ] && export CCAR_CONFIG="$repo/config.sh" \
-                         || export CCAR_CONFIG="$repo/config.example.sh"
+export CCAR_CONFIG="$repo/config.example.sh"
 # shellcheck source=/dev/null
 source "$repo/bin/cc-attach"
 set +e   # cc-attach sets errexit for itself; the cases below assert on exit codes
