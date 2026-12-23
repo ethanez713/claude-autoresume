@@ -162,9 +162,8 @@ prompt_wait_selected() { # $1 = screen text; returns 0 if the wait-option line i
 # re-read the pane to CONFIRM the marker (❯) landed on the wait line before we
 # ever press Enter. If we can't get there within CCAR_LIMIT_PROMPT_MAX_NAV steps
 # we do NOT confirm (better to leave the menu up for the next pass than to pick
-# "Upgrade"). Stepping one key at a time and verifying also makes a false trigger
-# safer than the old approach: on a screen that merely QUOTES the menu we send at
-# most a few Ups and NEVER an Enter. A per-pane cooldown (set before we act, so it
+# "Upgrade"). Stepping and verifying also makes a false trigger safe: on a
+# screen that merely QUOTES the menu we send at most a few Ups and NEVER an Enter. A per-pane cooldown (set before we act, so it
 # holds whether we confirmed or bailed) stops us from re-navigating the input box
 # that returns afterward, and the caller vetoes entirely when usage reads clear.
 dismiss_limit_prompt() { # $1 = paneref, $2 = its captured screen; returns 0 only if it confirmed

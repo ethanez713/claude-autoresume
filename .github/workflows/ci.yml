@@ -21,3 +21,12 @@ jobs:
         run: shellcheck -S warning install.sh config.example.sh bin/* lib/*.sh lib/monitor/*.sh tests/*.sh
       - name: unit tests
         run: tests/run.sh
+
+  end-to-end:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+      - name: install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: end-to-end tests
+        run: tests/run.sh --e2e
