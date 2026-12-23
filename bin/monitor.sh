@@ -1362,6 +1362,7 @@ wait_until() { # $1 = target epoch, $2 = mode; returns 1 if cancelled
     [ -e "$CANCEL_FILE" ] && return 1
     refresh_poll_panes
     scan_panes   # a pane hitting the limit mid-wait still gets latched + its choice prompt answered promptly
+    [ "${#pane_latch[@]}" -gt 0 ] || return 0   # every pane closed, or went to its mod
     reconcile_clock   # rate-limited; keeps a long wait honest if the clock drifts
     now=$(now_epoch)
     remaining=$((target - now))
@@ -1632,6 +1633,10 @@ scan_panes() {
         ;;
     esac
   done
+  live=$'\n'"$poll_registry"$'\n'
+  for p in "${!pane_latch[@]}"; do
+    case "$live" in *$'\n'"$p"$'\n'*) ;; *) unlatch_pane "$p" ;; esac
+  done
   publish_any_busy    # poll_sleep skips its own call when the animation is off
   apply_freeze
   idle_epoch last_scan_epoch   # deep idle's hourly backstop is measured from this scan
@@ -1653,6 +1658,7 @@ scan_panes() {
 should_resume() { # $1 = paneref
   local p="$1" scr h
   mod_owned "$p" && return 1
+  foreground_is_claude "$p" || return 1   # quit during the wait: its pause text outlives it, above a shell prompt
   scr="$(capture "$p")"
   h="$(hash_of "$scr")"
   if screen_shows_limit "$scr"; then

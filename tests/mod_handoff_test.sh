@@ -28,6 +28,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$3', want '$2')";
 
 pr=$'mod-sock\t%9'
 key="$(pane_key "$pr")"
+poll_registry="$pr"
 poll_panes="$pr"
 poll_busy="$pr"
 fake_usage=limited
@@ -47,6 +48,8 @@ publish_busy() {
   if [ -n "${pane_parked[$1]:-}" ]; then saw_parked=1; else saw_parked=0; fi
 }
 dismiss_limit_prompt() { dismiss_n=$((dismiss_n + 1)); return 1; }
+foreground_is_claude() { [ "$fake_foreground" = claude ]; }
+fake_foreground=claude
 sleep() { :; }
 tmux() { tmux_n=$((tmux_n + 1)); }
 
@@ -167,6 +170,20 @@ should_resume "$pr"
 rc=$?
 check "a static pause screen with no claim is resumed" "0" "$rc"
 check "that resume captured twice" "2" "$(cap_n)"
+
+fake_foreground=bash
+should_resume "$pr"
+check "the same screen above a shell Claude was quit to is not" "1" "$?"
+fake_foreground=claude
+
+echo "a wait ends with its last latched pane"
+refresh_poll_panes() { :; }
+reconcile_clock() { :; }
+status_set() { painted=1; }
+painted=0; poll_registry=""; poll_panes=""
+wait_until "$(( $(date +%s) + 3600 ))" reset
+check "it returns at once instead of holding the countdown" "0 0" "$? $painted"
+check "and the closed pane is no longer latched" "none" "$(latch_of)"
 
 echo "dead-pane prune removes .mod"
 dead=$'dead-sock\t%2'
