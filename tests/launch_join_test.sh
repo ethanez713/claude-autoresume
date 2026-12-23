@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Unit tests for the launcher's helpers: which invocations a window that is
-# already open can satisfy, how a pane's published state reads, and starting the
+# Unit tests for the launcher's helpers: which invocations reach the native
+# CLI, which ones a window that is already open can satisfy, how a pane's published state reads, and starting the
 # one monitor. Run: tests/launch_join_test.sh
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,6 +14,25 @@ eq()  { [ "$2" = "$3" ] && ok "$1" || { bad "$1"; printf '       want: %q\n     
 yes() { wants_rejoin "${@:2}" && ok "$1" || bad "$1"; }
 no()  { wants_rejoin "${@:2}" && bad "$1" || ok "$1"; }
 
+echo "is_passthrough"
+native() { local label="$1"; shift; [ "$(on_a_terminal "$@")" = native ] && ok "$label" || bad "$label"; }
+wrapped() { local label="$1"; shift; [ "$(on_a_terminal "$@")" = wrapped ] && ok "$label" || bad "$label"; }
+on_a_terminal() { # runs the check on a pty, as an interactive shell would
+  script -qec "bash -c 'source \"\$0\"; is_passthrough \"\$@\" && echo native || echo wrapped' $(printf '%q ' "$repo/bin/ccar-lib.sh" "$@")" /dev/null </dev/null | tr -d '\r\n'
+}
+wrapped "a bare launch"
+wrapped "a prompt"                              "fix the bug"
+wrapped "an option's value is not a subcommand" --model opus
+wrapped "a prompt after --"                     -- doctor
+native  "a subcommand"                          mcp list
+native  "a subcommand after an option"          --debug doctor
+native  "print mode"                            -p hi
+native  "print mode after another option's value" --model opus -p hi
+native  "print mode after the prompt"           "fix the bug" --print
+native  "a background session"                  --bg "fix the bug"
+is_passthrough "fix the bug" </dev/null && ok "piped stdin" || bad "piped stdin"
+
+echo
 echo "wants_rejoin"
 yes "a bare launch takes you back to the window"
 yes "so does --continue"           --continue

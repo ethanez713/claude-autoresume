@@ -2,6 +2,29 @@
 # Shared helpers for the claude-autoresume commands. Sourced, never executed;
 # expects config.sh to already be sourced and $here to point at the repo root.
 
+# Whether an invocation must behave exactly like the native CLI instead of being
+# wrapped: only an interactive session launch belongs in tmux.
+is_passthrough() {
+  [ -t 0 ] && [ -t 1 ] || return 0     # a pipe on either end -> headless/scripted
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --) break ;;
+      -p|--print|-h|--help|-v|--version|--bg|--background) return 0 ;;
+    esac
+  done
+  for a in "$@"; do
+    case "$a" in
+      --) return 1 ;;                  # what follows is a prompt -> wrap
+      -*) ;;
+      agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|project|purge|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade)
+          return 0 ;;
+      *)  return 1 ;;                  # first positional = a prompt -> wrap
+    esac
+  done
+  return 1                             # bare `claude` -> wrap
+}
+
 # Pane registry: one file per Claude pane, read by the monitor. Tab-separated
 # fields <socket_path>\t<session>\t<pane_id>\t<dir>; atomic write, 0600. Keyed by
 # socket+pane (pane ids are only unique within a server).

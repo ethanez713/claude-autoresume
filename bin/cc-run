@@ -10,29 +10,11 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# --- native passthrough ------------------------------------------------------
-# Only INTERACTIVE session launches get wrapped in tmux. Anything else must
-# behave EXACTLY like the native CLI, so we exec the real claude directly (no
-# tmux, no config or tmux dependency): headless print mode (-p/--print),
-# subcommands (mcp, doctor, update, ...), --version/--help, or a non-terminal
-# stdin (pipes/scripts). `exec claude` reaches the real binary: exec uses execvp
-# (PATH lookup) which ignores shell aliases — and this is a script anyway, so no
-# alias is loaded. (`exec command claude` would fail: exec can't exec a builtin.)
-is_passthrough() {
-  [ -t 0 ] || return 0                 # stdin not a tty -> headless/scripted
-  local a
-  for a in "$@"; do
-    case "$a" in
-      -p|--print|-h|--help|-v|--version) return 0 ;;
-      --)        return 1 ;;           # end of options; rest is a prompt -> wrap
-      -*)        ;;                    # any other flag: keep scanning
-      agents|auth|auto-mode|doctor|install|mcp|plugin|plugins|project|setup-token|ultrareview|update|upgrade)
-                 return 0 ;;           # subcommand
-      *)         return 1 ;;           # first positional = a prompt -> wrap
-    esac
-  done
-  return 1                             # bare `claude` -> wrap
-}
+# shellcheck source=/dev/null
+source "$here/bin/ccar-lib.sh"
+
+# Straight to the real CLI, needing neither config nor tmux. exec searches PATH,
+# so the `claude` alias that points here is never involved.
 if is_passthrough "$@"; then
   exec claude "$@"
 fi
