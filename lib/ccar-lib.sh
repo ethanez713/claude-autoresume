@@ -348,7 +348,7 @@ open_claude_window() { # $1 = directory, $2... = claude's own arguments
   local dir="$1" name win pane socket; shift
   name="$(basename -- "$dir")"
   if tx has-session -t "$CCAR_TMUX_SESSION" 2>/dev/null; then
-    win="$(tx new-window -P -F '#{window_id}' -t "$CCAR_TMUX_SESSION" -c "$dir" -n "$name")" || return 1
+    win="$(tx new-window -P -F '#{window_id}' -t "$CCAR_TMUX_SESSION:" -c "$dir" -n "$name")" || return 1
   else
     win="$(tmux -L "$CCAR_TMUX_SOCKET" -f "$CCAR_TMUX_CONF" new-session -d -P -F '#{window_id}' \
              -s "$CCAR_TMUX_SESSION" -c "$dir" -n "$name")" || return 1

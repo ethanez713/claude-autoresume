@@ -29,7 +29,8 @@ export HOME="$tmp/home"
 mkdir -p "$HOME" "$tmp/state/panes" "$tmp/bin"
 printf '%s\n' "set -g automatic-rename on" \
   "set -g automatic-rename-format '#{b:pane_current_path}'" > "$HOME/.tmux.conf"
-alpha="$tmp/alpha"; beta="$tmp/beta"; mkdir -p "$alpha" "$beta"
+# alpha starts with the session name, which tmux would match as a window.
+alpha="$tmp/join-alpha"; beta="$tmp/beta"; mkdir -p "$alpha" "$beta"
 
 cat > "$tmp/bin/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -62,7 +63,7 @@ dw=""
 launch() {
   local cwd="$1"; shift
   [ -n "$dw" ] && tmux -L "$drv" kill-window -t "$dw" 2>/dev/null
-  dw="$(tmux -L "$drv" new-window -P -F '#{window_id}' -t d -c "$cwd")"
+  dw="$(tmux -L "$drv" new-window -P -F '#{window_id}' -t d: -c "$cwd")"
   sleep 1
   tmux -L "$drv" send-keys -t "$dw" "env -u TMUX '$repo/bin/cc-run' $*" Enter
   sleep 4
