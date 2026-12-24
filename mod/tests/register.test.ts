@@ -229,6 +229,25 @@ test('given native auto-continue armed, when it resumes at the reset, then this 
   expect(w.submitted).toEqual([])
 })
 
+test('given native auto-continue armed, when the wait runs, then the countdown is hidden until native yields', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.usage = [{ kind: 'five_hour', percentUsed: 100, resetsAt: at(T0 + 2 * HOUR) }]
+  await $.session.start(START)
+  await $.classic.StopFailure({ error: 'rate_limit' })
+  await clock.settle()
+  expect(w.statuses.at(-1)).toBe('⏳ resume in 2h01m')
+
+  await appendRow($, 'system', NATIVE_ARMED)
+  expect(w.statuses.at(-1)).toBeUndefined()
+  await clock.advance(HOUR)
+  expect(w.statuses.at(-1)).toBeUndefined()
+
+  await appendRow($, 'system', 'The automatic continue did not run.')
+  await clock.advance(30_000)
+  expect(w.statuses.at(-1)).toBe('⏳ resume in 1h00m')
+})
+
 test('given native auto-continue armed, when it never fires, then the resume is sent after its lead', async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = world(on)

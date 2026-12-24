@@ -34,7 +34,8 @@ const HOST_RESYNC_MS = 10 * 60_000
 // can come back behind the host's, so re-read the host clock at once.
 const SUSPEND_GAP_MS = 90_000
 // Claude Code's own auto-continue goes first when it is armed. After a long
-// sleep it wants an Enter instead, which is when this mod takes over.
+// sleep it wants an Enter instead, which is when this mod takes over. Its own
+// notice already names the time, so the mod's countdown stays hidden until then.
 const NATIVE_LEAD_MS = 120_000
 
 let settings: Settings = DEFAULT_SETTINGS
@@ -108,12 +109,16 @@ async function trueNow($: Engine, forceSync: boolean): Promise<number> {
   return local + clockOffsetMs
 }
 
+function hideStatus($: Engine) {
+  $.ui.status(undefined)
+}
+
 function stopTick($: Engine) {
   tick?.cancel()
   tick = undefined
   lastTickMs = undefined
   dueSinceMs = undefined
-  $.ui.status(undefined)
+  hideStatus($)
 }
 
 function armTick($: Engine) {
@@ -134,8 +139,8 @@ async function onTick($: Engine) {
   if (now >= wait.targetMs) {
     dueSinceMs ??= local
     if (!isNativeArmed || local - dueSinceMs >= NATIVE_LEAD_MS) return resume($, wait)
-    return $.ui.status('⏳ resuming shortly')
   }
+  if (isNativeArmed) return hideStatus($)
   const verb = wait.mode === 'reset' ? 'resume' : 'retry'
   $.ui.status(`⏳ ${verb} in ${formatCountdown(wait.targetMs - now)}`)
 }
@@ -250,6 +255,7 @@ export const register: Register = on => {
     }
     const notice = nativeNotice(text)
     if (notice) isNativeArmed = notice === 'armed'
+    if (isNativeArmed) hideStatus($)
     if (notice === 'cancelled') await clearWait($, 'automatic continue was cancelled')
     return next(e)
   })

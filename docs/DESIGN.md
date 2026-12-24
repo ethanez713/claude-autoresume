@@ -201,8 +201,9 @@ clear-the-box step don't apply.
   Claude Code opens a blocking options menu instead. It does not cover wrap-up endings, a
   reset over 24 h away, or a machine that slept through the reset (it asks for an Enter).
   Once its notice says it is armed, the mod gives it two awake minutes past the reset, and
-  resumes at once if it asks for the Enter. Its notices are matched by wording; if that
-  drifts, the mod just stops waiting for it.
+  resumes at once if it asks for the Enter. The mod's countdown is hidden while it is
+  armed, since its notice already gives the time. Its notices are matched by wording; if
+  that drifts, the mod just stops waiting for it.
 
 - **Wait.** The latest `resetsAt` among windows at `CCAR_LIMIT_PCT` or above, plus
   `CCAR_RESET_MARGIN_SECONDS`, binds: a spent seven-day window outranks a five-hour
