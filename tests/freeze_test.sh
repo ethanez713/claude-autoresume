@@ -206,6 +206,42 @@ pane_idle_since[$pa]=$old; pane_idle_since[$pb]=$old
 apply_freeze
 check "always mode freezes on AC" "1 1" "$(frozen a.scope) $(frozen b.scope)"
 
+echo "the mod's claim on a frozen pane"
+reset
+poll_busy="$poll_panes"
+publish_busy() { :; }
+publish_any_busy() { :; }
+usage_state() { echo limited; }
+dismiss_limit_prompt() { return 1; }
+CCAR_MOD_FRESH_SECONDS=180
+CCAR_DETECT_REGEX="usage limit reached"
+claim="$CCAR_BUSY_DIR/$(pane_key "$pa").mod"
+latched() { [ -n "${pane_latch[$pa]:-}" ]; }
+screen="a finished answer quoting: Usage limit reached"
+printf 'watch\t1\n' >"$claim"; printf 'watch\t1\n' >"$CCAR_BUSY_DIR/$(pane_key "$pb").mod"
+pane_idle_since[$pa]=$old; pane_idle_since[$pb]=$old
+scan_panes
+check "the idle pane is frozen, not latched" "1 n" "$(frozen a.scope) $(yes_ latched)"
+touch -d '1 hour ago' "$claim"
+scan_panes
+check "a frozen mod cannot renew its claim and keeps it" n "$(yes_ latched)"
+scope_set_frozen "$slice/a.scope" 0; seen_a=1
+scan_panes
+check "a thawed mod gets time to renew it" n "$(yes_ latched)"
+touch -d '1 hour ago' "$claim"
+scan_panes
+check "a thawed mod that never renews it loses the pane" y "$(yes_ latched)"
+
+reset
+printf 'watch\t1\n' >"$claim"
+pane_idle_since[$pa]=$old
+scan_panes
+check "frozen again before the monitor exits" 1 "$(frozen a.scope)"
+touch -d '1 hour ago' "$claim"
+thaw_all_frozen "test"
+pane_mod=(); pane_frozen_scope=()
+check "the next monitor finds the claim fresh" y "$(yes_ mod_owned "$pa")"
+
 echo "thaw before send"
 reset
 scope a.scope 1

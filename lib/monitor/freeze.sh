@@ -2,6 +2,7 @@
 # When a pane is frozen and thawed (CCAR_FREEZE_WHEN; the mechanism is in lib/ccar-freeze.sh).
 declare -A pane_idle_since=()  # paneref -> raw epoch this monitor first saw it idle, this idle stretch
 declare -A thaw_hooks_on=()    # socket -> tmux server pid the thaw hooks were installed on
+declare -A pane_frozen_scope=() # paneref -> scope dir while frozen, until mod_owned sees the thaw
 freeze_power=""                # freeze_wanted at the last apply_freeze (1|0); deep idle wakes when it flips
 freeze_next_due=0              # raw epoch the next idle pane comes due for a freeze; 0 = none
 frozen_count=0                 # panes frozen after the last apply_freeze, for stats
@@ -26,11 +27,12 @@ ensure_thaw_hooks() { # $1 = socket
 
 thaw_all_frozen() { # $1 = why, for the log
   local -a fz=()
-  local d
+  local d p
   frozen_scopes fz
   for d in "${fz[@]}"; do
     scope_set_frozen "$d" 0 && log "thawed ${d##*/} ($1)"
   done
+  for p in "${!pane_frozen_scope[@]}"; do mod_owned "$p"; done   # renew each claim, for the monitor that follows this one
   frozen_count=0
 }
 
@@ -100,6 +102,7 @@ apply_freeze() {
       if [ "${seen_by[$p]}" = 1 ]; then
         scope_set_frozen "$dir" 0 && log "thawed pane $p (in view)"
       else
+        pane_frozen_scope[$p]=$dir
         frozen_count=$((frozen_count + 1))
       fi
       continue
@@ -128,6 +131,7 @@ apply_freeze() {
       continue
     fi
     scope_set_frozen "${scope[$p]}" 1 || continue
+    pane_frozen_scope[$p]=${scope[$p]}
     log "froze pane $p (idle ${age[$p]}s, not in view)"
     frozen_count=$((frozen_count + 1))
     touched[$(pr_socket "$p")]=1

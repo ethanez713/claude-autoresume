@@ -19,10 +19,12 @@ mod_owned() { # $1 = paneref
   cache_pane_key "$1"
   f="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}/${pane_key_cache[$1]}.mod"
   [ -f "$f" ] || return 1
-  idle_epoch now
-  mtime=$(stat -c %Y "$f" 2>/dev/null) || return 1
-  [ "$now" -lt "$scan_gap_until" ] && now=$(( now - scan_gap ))
-  [ $(( now - mtime )) -le "${CCAR_MOD_FRESH_SECONDS:-180}" ] || return 1
+  if ! held_while_frozen "$1" "$f"; then
+    idle_epoch now
+    mtime=$(stat -c %Y "$f" 2>/dev/null) || return 1
+    [ "$now" -lt "$scan_gap_until" ] && now=$(( now - scan_gap ))
+    [ $(( now - mtime )) -le "${CCAR_MOD_FRESH_SECONDS:-180}" ] || return 1
+  fi
   IFS=$'\t' read -r claim _ <"$f" 2>/dev/null || true
   case "$claim" in
     watch|parked) ;;
@@ -32,6 +34,19 @@ mod_owned() { # $1 = paneref
     printf -v "$2" '%s' "$claim"
   fi
   return 0
+}
+
+# A frozen session cannot rewrite its claim, so the claim holds however old it is.
+# At the thaw it is renewed on the plugin's behalf, which gives the plugin the
+# usual window to rewrite it. Without this the pane expires a few minutes into
+# every freeze, and an idle screen that merely quotes the pause text is typed into.
+held_while_frozen() { # $1 = paneref, $2 = its claim file
+  local dir="${pane_frozen_scope[$1]:-}"
+  [ -n "$dir" ] || return 1
+  scope_frozen "$dir" && return 0
+  unset 'pane_frozen_scope[$1]'
+  touch -c "$2" 2>/dev/null
+  return 1
 }
 
 # While the machine sleeps the plugin cannot rewrite its claim, and on wake this

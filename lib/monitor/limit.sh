@@ -279,7 +279,7 @@ scan_panes() {
       *$'\n'"$p"$'\n'*) ;;
       *)
         unset 'pane_busy[$p]' 'pane_busy_snap[$p]' 'pane_hook_veto[$p]' 'pane_hook_veto_logged[$p]' 'pane_kind[$p]' \
-          'pane_hook_seen[$p]' 'pane_sub_seen[$p]' 'pane_mod[$p]' 'pane_idle_since[$p]'
+          'pane_hook_seen[$p]' 'pane_sub_seen[$p]' 'pane_mod[$p]' 'pane_idle_since[$p]' 'pane_frozen_scope[$p]'
         busy_file="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}/$(pane_key "$p")"
         rm -f "$busy_file" "$busy_file.sub" "$busy_file.mod" \
           "$(dirname "$busy_file")/.$(basename "$busy_file").sublock" 2>/dev/null
