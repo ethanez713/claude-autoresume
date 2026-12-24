@@ -53,8 +53,8 @@ thaw_before_send() { # $1 = paneref
 # Runs at the end of every scan, in the main shell. Freezes each claude pane
 # that has been idle CCAR_FREEZE_IDLE_SECONDS, is on nobody's screen, and whose
 # screen holds still for CCAR_SETTLE_SECONDS. Thaws a frozen pane that came into
-# view (cc-thaw normally got there first), a frozen scope whose pane is gone,
-# and everything once freezing stops applying.
+# view (cc-thaw normally got there first) or whose mod has a resume to send,
+# a frozen scope whose pane is gone, and everything once freezing stops applying.
 apply_freeze() {
   local want=0 now p s pane dir seen ts last due
   freeze_wanted && want=1
@@ -91,6 +91,12 @@ apply_freeze() {
   idle_epoch now
   while IFS= read -r p; do
     [ -n "$p" ] || continue
+    if mod_awaits_resume "$p"; then
+      unset 'pane_idle_since[$p]'
+      dir="${scope[$p]:-}"
+      [ -n "$dir" ] && scope_frozen "$dir" && scope_set_frozen "$dir" 0 && log "thawed pane $p (it has a resume to send)"
+      continue
+    fi
     if [ "${pane_busy[$p]:-}" != 0 ]; then
       unset 'pane_idle_since[$p]'
       continue

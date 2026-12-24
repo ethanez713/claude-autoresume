@@ -381,6 +381,7 @@ an unchanged launch; such a pane is simply never frozen.
 - the pane published `0` (not working, `bg`, `ask` or `limit`) for
   `CCAR_FREEZE_IDLE_SECONDS`, counted from the later of the monitor first seeing
   it idle and its last hook event;
+- its mod is not waiting to send a resume: a frozen session could never send it;
 - no attached client shows its window;
 - its screen holds still across `CCAR_SETTLE_SECONDS`. A turn no hook announced
   reads as idle on an unattached server; repainting is the tell.

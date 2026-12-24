@@ -36,6 +36,15 @@ mod_owned() { # $1 = paneref
   return 0
 }
 
+# The plugin has a resume to send, whatever the claim's age: a wake from sleep can
+# find it expired just as that resume comes due.
+mod_awaits_resume() { # $1 = paneref
+  local claim=""
+  cache_pane_key "$1"
+  read -r claim _ 2>/dev/null <"${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}/${pane_key_cache[$1]}.mod"
+  [ "$claim" = parked ]
+}
+
 # A frozen session cannot rewrite its claim, so the claim holds however old it is.
 # At the thaw it is renewed on the plugin's behalf, which gives the plugin the
 # usual window to rewrite it. Without this the pane expires a few minutes into

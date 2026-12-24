@@ -242,6 +242,18 @@ thaw_all_frozen "test"
 pane_mod=(); pane_frozen_scope=()
 check "the next monitor finds the claim fresh" y "$(yes_ mod_owned "$pa")"
 
+reset
+pane_latch=(); pane_parked=(); pane_mod=(); pane_frozen_scope=()
+printf 'parked\t1\n' >"$claim"; touch -d '1 hour ago' "$claim"
+pane_idle_since[$pa]=$old; pane_idle_since[$pb]=$old
+scan_panes
+check "a session waiting to resume is not frozen when its claim has expired" 0 "$(frozen a.scope)"
+pane_latch=(); pane_parked=()
+scope a.scope 1; pane_frozen_scope[$pa]="$slice/a.scope"
+printf 'parked\t1\n' >"$claim"
+scan_panes
+check "one found frozen is thawed so it can resume" 0 "$(frozen a.scope)"
+
 echo "thaw before send"
 reset
 scope a.scope 1
