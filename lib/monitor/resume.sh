@@ -2,7 +2,7 @@
 # How long to wait for the reset, the countdown meanwhile, and the resume itself.
 
 backoff_idx=0                     # resumes that failed in a row; indexes CCAR_BACKOFF_MINUTES
-status_active=0                   # 1 while a countdown is painted in status-right, so we can wipe it when the limit clears on its own
+status_active=0                   # 1 while a retry countdown is painted in status-right, so we can wipe it when the limit clears on its own
 status_text=""                    # the countdown last painted, so an unchanged one does not re-pack the window list
 
 # Distinct "<socket>\t<session id>" among live registered panes — the countdown is
@@ -21,13 +21,15 @@ live_sessions() {
 
 # The countdown changes status-right's width with no tmux hook firing, so the
 # window list is re-packed (bin/cc-status-rows) whenever its text changes.
+# It sits beside the operator's own status-right: a session value hides the global one.
 status_set() { # $1 = text
-  local socket session repack=0
+  local socket session own repack=0
   [ "$1" = "$status_text" ] || repack=1
   status_text="$1"
   while IFS=$'\t' read -r socket session; do
     [ -n "$socket" ] || continue
-    tmux -S "$socket" set-option -t "$session" status-right "$1" 2>/dev/null
+    own="$(tmux -S "$socket" show-options -gqv status-right 2>/dev/null)"
+    tmux -S "$socket" set-option -t "$session" status-right "$1 $own" 2>/dev/null
     [ "$repack" -eq 1 ] && "$here/bin/cc-status-rows" "$socket"
   done < <(live_sessions)
   status_active=1
@@ -166,8 +168,8 @@ wait_until() { # $1 = target epoch, $2 = mode; returns 1 if cancelled
     mins=$(((remaining + 59) / 60))
     if [ "$mode" = backoff ]; then
       status_set "⏳ retry in ${mins}m"
-    else
-      status_set "⏳ resume $(date -d "@$target" '+%H:%M') (in ${mins}m)"
+    elif [ "$status_active" -eq 1 ]; then
+      status_clear   # the status line already names the reset time
     fi
     step=$((remaining < 10 ? remaining : 10))
     before=$(date +%s); sleep "$step"; after=$(date +%s)

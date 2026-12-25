@@ -265,8 +265,9 @@ a list that fits one line leaves the server's own status options alone. tmux
 hooks re-run `bin/cc-status-rows` when windows open, close or rename and when a
 client attaches or resizes.
 
-**Countdown.** `status-right` shows `⏳ resume HH:MM (in Xm)` (reset path) or
-`⏳ retry in Xm` (backoff), cleared on resume/cancel.
+**Countdown.** During a backoff, `status-right` shows `⏳ retry in Xm` ahead of the
+operator's own `status-right`. It is cleared on resume, on cancel and when a monitor
+starts. A wait for the reset paints nothing, because Claude's status line names that time.
 
 After the wait, each latched pane goes through the resume gate (§4), then
 `send_resume` (optional `CCAR_RESUME_PREKEYS`, **clear the input** via

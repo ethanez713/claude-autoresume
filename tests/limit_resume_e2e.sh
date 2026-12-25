@@ -80,12 +80,18 @@ sleep 0.5
 reset=$(( $(date +%s) + 10 ))
 printf '{"used_percentage": 100, "resets_at": %d, "captured_at": %d}\n' "$reset" "$(date +%s)" >"$tmp/state/state.json"
 
+status_right() { tm display-message -p -t "$1" '#{status-right}'; }
+tm set-option -g status-right 'mine'
+CCAR_CONFIG="$tmp/config.sh" bash -c 'source "$1"; status_set "⏳ retry in 5m"' _ "$repo/bin/monitor.sh"
+eq "a retry countdown keeps the operator's own status-right" "$(status_right t)" "⏳ retry in 5m mine"
+
 CCAR_CONFIG="$tmp/config.sh" "$repo/bin/monitor.sh" >/dev/null 2>&1 & monitor=$!
 
 wait_for '[ -s "$tmp/limited.out/choice" ]' 8
 eq "the menu is answered with 'stop and wait', from the other option" "$(cat "$tmp/limited.out/choice" 2>/dev/null)" "1"
-wait_for 'tm show-options -v -t t status-right | grep -q resume' 5
-eq "the countdown is painted" "$(tm show-options -v -t t status-right 2>/dev/null | grep -c 'resume')" "1"
+wait_for 'grep -q "limit latched" "$tmp/state/monitor.log"' 5
+sleep 0.5
+eq "the wait for the reset clears a dead monitor's countdown and paints none" "$(status_right t)" "mine"
 [ -e "$tmp/limited.out/typed" ] && bad "nothing is typed before the reset" || ok "nothing is typed before the reset"
 tm rename-session -t t renamed
 wait_for '[ -s "$tmp/limited.out/typed" ]' 15
@@ -94,7 +100,7 @@ wait_for 'grep -q "resumed 1 pane" "$tmp/state/monitor.log"' 8
 sleep 1
 eq "the paused session gets the resume text once" "$(cat "$tmp/limited.out/typed" 2>/dev/null)" "continue"
 eq "nothing is typed into the shell Claude was quit to" "$(cat "$tmp/quit.out/typed" 2>/dev/null)" ""
-eq "the countdown is cleared, though the session was renamed" "$(tm show-options -v -t renamed status-right 2>/dev/null)" ""
+eq "status-right is still the operator's own after the resume" "$(status_right renamed)" "mine"
 
 [ "$fail" -eq 0 ] || cat "$tmp/state/monitor.log"
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

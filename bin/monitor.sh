@@ -107,6 +107,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 idle_since=0
+status_clear   # a monitor killed mid-wait leaves its countdown behind
 while :; do
   if [ -e "$CANCEL_FILE" ]; then
     rm -f "$CANCEL_FILE"
@@ -147,7 +148,7 @@ while :; do
     # Nothing is latched, but a countdown is still painted — the limit cleared on
     # its OWN (e.g. the window reset after a failed resume escalated to backoff),
     # so none of the resume/resolution paths above ran to wipe it. Clear it now so
-    # the tab doesn't keep showing a stale "resume HH:MM" long after the reset.
+    # the tab doesn't keep showing a stale "retry in Xm" long after the reset.
     status_clear
     log "no active limit but a countdown was still shown — cleared it"
   fi
