@@ -23,6 +23,7 @@ CCAR_OUTER_TERM="xterm-256color"
 # read it with `tail`/`jq`, nothing reads it automatically. 0 disables.
 CCAR_STATS_SECONDS=300
 CCAR_STATS_MAX_BYTES=262144            # trimmed to half this when exceeded
+CCAR_LOG_MAX_BYTES=1048576              # monitor.log, trimmed the same way
 CCAR_STATE_DIR="$HOME/.claude/autoresume"   # runtime state (0700). Holds state.json, cancel sentinel, monitor.pid.
 # Pane registry (0700): one file per watched Claude pane, written by cc-run and
 # read by the monitor, so the monitor watches your panes across ANY tmux server

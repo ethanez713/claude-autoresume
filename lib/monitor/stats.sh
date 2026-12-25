@@ -39,9 +39,11 @@ stats_emit() { # $1 = force — close the window even when it is shorter than CC
     "$stats_polls" "$stats_frames" "$(count "$poll_registry")" "$(count "$poll_panes")" \
     "$busy" "$bg" "$att" "${#pane_latch[@]}" "$frozen_count" >>"$CCAR_STATS_JSONL"
   stats_last_ts=$now; stats_last_cpu=$t; stats_polls=0; stats_frames=0
-  local max="${CCAR_STATS_MAX_BYTES:-262144}"
-  if [ "$(stat -c%s "$CCAR_STATS_JSONL" 2>/dev/null || echo 0)" -gt "$max" ]; then
-    tail -c $(( max / 2 )) "$CCAR_STATS_JSONL" > "$CCAR_STATS_JSONL.tmp" 2>/dev/null \
-      && mv "$CCAR_STATS_JSONL.tmp" "$CCAR_STATS_JSONL"
-  fi
+  trim_file "$CCAR_STATS_JSONL" "${CCAR_STATS_MAX_BYTES:-262144}"
+  trim_file "$CCAR_LOG" "${CCAR_LOG_MAX_BYTES:-1048576}"
+}
+
+trim_file() { # $1 = file, $2 = bytes; keeps the newest half, from a whole line on
+  [ "$(stat -c%s "$1" 2>/dev/null || echo 0)" -gt "$2" ] || return 0
+  tail -c "$(( $2 / 2 ))" "$1" | tail -n +2 >"$1.tmp" 2>/dev/null && mv "$1.tmp" "$1"
 }
