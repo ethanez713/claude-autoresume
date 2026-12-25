@@ -207,20 +207,21 @@ scan_panes
 echo "the claude command a launch runs"
 saved_here="$here"
 CCAR_FREEZE_WHEN=never
+launch_umask=0022
 here="$tmp/no-mod"
-check "without the mod, claude runs as typed" "exec claude -c" "$(claude_shell_line -c)"
+check "without the mod, claude runs as typed, under the operator's file mask" "umask 0022; exec claude -c" "$(claude_shell_line -c)"
 here="$tmp/tree with space"
 mkdir -p "$here/mod/.claude-plugin"
 printf '{}\n' >"$here/mod/.claude-plugin/plugin.json"
 argv=()
 claude_argv argv "fix the bug"
 check "the mod comes before the arguments" "claude|--plugin-dir|$here/mod|fix the bug|" "$(printf '%s|' "${argv[@]}")"
-parsed="$(bash -c 'eval "set -- $1"; printf "%s|" "$@"' bash "$(claude_shell_line "it's \$HOME" --resume)")"
+parsed="$(bash -c 'eval "set -- $1"; printf "%s|" "$@"' bash "$(claude_shell_line "it's \$HOME" --resume | sed 's/^umask 0022; //')")"
 check "typed into a shell, every argument survives" "exec|claude|--plugin-dir|$here/mod|it's \$HOME|--resume|" "$parsed"
 freeze_launch_prefix() { local -n _pre="$1"; _pre=(systemd-run --scope --); }
 XDG_RUNTIME_DIR=/run/user/7
-check "a scope launch carries the user manager's address" "XDG_RUNTIME_DIR=/run/user/7 exec systemd-run --scope -- claude" \
-  "$(claude_shell_line | cut -d' ' -f1-6)"
+check "a scope launch carries the user manager's address" "umask 0022; XDG_RUNTIME_DIR=/run/user/7 exec systemd-run --scope -- claude" \
+  "$(claude_shell_line | cut -d' ' -f1-8)"
 here="$saved_here"
 
 check "no tmux" "0" "$tmux_n"

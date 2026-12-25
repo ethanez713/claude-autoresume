@@ -43,6 +43,7 @@ done
 cat > "$tmp/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$PWD/.argv"
+umask > "$PWD/.umask"
 exec sleep 300
 STUB
 chmod +x "$tmp/bin/claude"
@@ -80,7 +81,7 @@ windows() { tmux -L "$sock" list-windows -t recon -F '#{@ccar_dir}' 2>/dev/null 
 echo "server gone, registry names other tabs"
 # Launch a bare `claude` from gamma (a directory not in the registry). It should
 # show the picker with alpha, beta AND gamma.
-tmux -L "$drv" send-keys -t "$dw" "env -u TMUX '$repo/bin/cc-run'" Enter
+tmux -L "$drv" send-keys -t "$dw" "umask 022; env -u TMUX '$repo/bin/cc-run'" Enter
 sleep 4
 scr="$(screen)"
 has "announces it is reopening the last session" "$scr" "reopening the Claude tabs"
@@ -93,6 +94,7 @@ tmux -L "$drv" send-keys -t "$dw" Enter
 sleep 5
 
 eq "reopens one window per tab, launch dir last" "$(windows)" "$alpha $beta $gamma "
+eq "a reopened tab keeps the operator's file mask" "$(cat "$alpha/.umask" 2>/dev/null)" "0022"
 eq "the tab with a conversation continues it"   "$(cat "$alpha/.argv" 2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod -c"
 eq "the tab without one starts fresh"           "$(cat "$beta/.argv"  2>/dev/null | tr -d '\n')" "--plugin-dir $repo/mod"
 eq "the launch directory starts a fresh conversation, not its last one" \

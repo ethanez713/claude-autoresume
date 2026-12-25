@@ -7,4 +7,5 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "${CCAR_CONFIG:-$here/config.sh}"
 
+umask 077
 touch "$CCAR_STATE_DIR/cancel"

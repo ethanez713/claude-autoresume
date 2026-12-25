@@ -3,6 +3,10 @@
 # expects $here to point at the repo root and, for everything but
 # is_passthrough, config.sh to be sourced.
 
+# The operator's own file mask. prepare_state_dirs narrows this process's, and what
+# claude creates must not inherit that.
+launch_umask="$(umask)"
+
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ccar-freeze.sh"   # freeze_launch_prefix
 
@@ -295,11 +299,13 @@ claude_argv() { # $1 = array varname to fill, $2... = claude's own arguments
 }
 
 # The same command as a line to type into a new window's shell. `exec`, so the
-# window closes with claude. That shell has the tmux server's environment, not
-# ours, so a scope launch carries the user-manager address it was checked against.
+# window closes with claude. That shell has the tmux server's environment and file
+# mask, not ours, so the line sets the mask, and a scope launch carries the
+# user-manager address it was checked against.
 claude_shell_line() { # $@ = claude's own arguments
   local -a argv=()
   claude_argv argv "$@"
+  printf 'umask %s; ' "$launch_umask"
   [ "${argv[0]}" = claude ] || printf 'XDG_RUNTIME_DIR=%q ' "$XDG_RUNTIME_DIR"
   printf 'exec'
   printf ' %q' "${argv[@]}"
@@ -356,7 +362,7 @@ open_claude_window() { # $1 = directory, $2... = claude's own arguments
   if tx has-session -t "$CCAR_TMUX_SESSION" 2>/dev/null; then
     win="$(tx new-window -P -F '#{window_id}' -t "$CCAR_TMUX_SESSION:" -c "$dir" -n "$name")" || return 1
   else
-    win="$(tmux -L "$CCAR_TMUX_SOCKET" -f "$CCAR_TMUX_CONF" new-session -d -P -F '#{window_id}' \
+    win="$(umask "$launch_umask"; tmux -L "$CCAR_TMUX_SOCKET" -f "$CCAR_TMUX_CONF" new-session -d -P -F '#{window_id}' \
              -s "$CCAR_TMUX_SESSION" -c "$dir" -n "$name")" || return 1
   fi
   tx set-option -w -t "$win" @ccar_dir "$dir"

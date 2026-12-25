@@ -39,5 +39,6 @@ if [ "${2:-}" = exits ]; then
 fi
 
 busy_dir="${CCAR_BUSY_DIR:-$CCAR_STATE_DIR/busy}"
+umask 077
 freeze_wanted && [ -d "$busy_dir" ] && : >"$busy_dir/.focus" 2>/dev/null
 exit 0

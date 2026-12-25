@@ -28,6 +28,7 @@ export HOME="$tmp/home"   # no startup files here, so the pane's `claude` stays 
 mkdir -p "$HOME" "$tmp/bin" "$tmp/a project"
 cat >"$tmp/bin/claude" <<'STUB'
 #!/usr/bin/env bash
+umask >"$PWD/umask"
 printf '%s|' "$@" >"$PWD/argv"
 read -r _
 STUB
@@ -49,11 +50,12 @@ export CCAR_CONFIG="$tmp/config.sh"
 
 server -f /dev/null new-session -d -s own -x 120 -y 30 -c "$tmp/a project" 'bash --norc'
 pane="$(server list-panes -t own -F '#{pane_id}')"
-server send-keys -t "$pane" "'$repo/bin/cc-run' 'fix the bug'" Enter
+server send-keys -t "$pane" "umask 022; '$repo/bin/cc-run' 'fix the bug'" Enter
 
 wait_for '[ -s "$tmp/a project/argv" ]'
 eq "claude starts in the same pane, with the mod and the prompt" \
    "$(cat "$tmp/a project/argv" 2>/dev/null)" "--plugin-dir|$repo/mod|fix the bug|"
+eq "claude keeps the operator's file mask" "$(cat "$tmp/a project/umask" 2>/dev/null)" "0022"
 eq "in no new window" "$(server list-windows -t own | wc -l)" "1"
 eq "the pane is registered with its directory" \
    "$(cat "$state"/panes/* 2>/dev/null)" "$sock"$'\t'"own"$'\t'"$pane"$'\t'"$tmp/a project"
