@@ -16,7 +16,7 @@ tm()  { tmux -S "$sock" "$@"; }
 relayout() { "$repo/bin/cc-status-rows" "$sock"; }
 line_text() { tm display-message -p -t t "$(tm show-options -qv -t t "status-format[$1]")" | sed 's/#\[[^]]*\]//g'; }
 bar_text() { local r out=""; for ((r = 0; r < $1; r++)); do out+=" $(line_text "$r")"; done; printf '%s' "$out"; }
-times_shown() { grep -o "\b$1:" <<<"$2" | wc -l; }
+times_shown() { grep -o "\b$1:w" <<<"$2" | wc -l; }
 
 tm -f /dev/null new-session -d -s t -n w0 -x 80 -y 24 'sleep 300'
 tm set-option -g status-left-length 10 \; set-option -g status-right-length 20
